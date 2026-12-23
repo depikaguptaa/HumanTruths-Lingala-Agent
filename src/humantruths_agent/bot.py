@@ -1052,8 +1052,6 @@ class LiveRecognition(GladiaSTTService):
                         "bokono",
                         "lisalisi",
                         "mituna",
-                        "na mituna",
-                        "mituna na ngai",
                         "nazali",
                         "ntina",
                         "ngai",

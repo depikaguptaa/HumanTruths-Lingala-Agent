@@ -406,7 +406,7 @@ class LunaInterviewer:
                 status = "unclear"
             if (
                 model_finding
-                and source_turn_id in model_finding.evidence_turn_ids
+                and bool(model_finding.evidence_turn_ids)
                 and set(model_finding.evidence_turn_ids) <= set(question_turn_ids)
             ):
                 if status == "answered":

@@ -211,3 +211,25 @@ def test_clarification_evidence(status, ids, expected):
     assert finding.status == status
     assert bool(finding.themes) == (len(expected) == 2)
     assert (finding.answer is None) == (status == "unclear")
+
+
+def test_extraction_keeps_grounded_theme_when_followup_turn_is_not_cited() -> None:
+    question = "vaccine_perceptions"
+    turns = [
+        {"turn_id": "first", "question_id": question, "speaker": "participant",
+         "text": "Nakanisi mangwele ebatelaka bana."},
+        {"turn_id": "followup", "question_id": question, "speaker": "participant",
+         "text": "Nakanisi ete ezali na ntina."},
+    ]
+    extraction = Extraction(findings=[Finding(
+        question_id=question, status="answered", answer="invented",
+        themes=["Protects children"], evidence_turn_ids=["first"],
+    )])
+
+    normalized = LunaInterviewer._normalize_extraction(
+        extraction, turns, {question: "Nakanisi mangwele ebatelaka bana."}, {question: "answered"}
+    )
+
+    assert normalized.findings[0].themes == ["Protects children"]
+    assert normalized.findings[0].evidence_turn_ids == ["first"]
+    assert normalized.findings[0].answer == "Nakanisi mangwele ebatelaka bana."
