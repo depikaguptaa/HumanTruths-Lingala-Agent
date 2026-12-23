@@ -948,7 +948,8 @@ async def test_pause_does_not_reprompt_during_speech(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_gladia_retries_two_transient_startup_failures():
+@pytest.mark.parametrize("code", [None, 1006])
+async def test_gladia_retries_two_transient_startup_failures(code):
     from humantruths_agent.bot import LiveRecognition
 
     service = LiveRecognition.__new__(LiveRecognition)
@@ -963,7 +964,7 @@ async def test_gladia_retries_two_transient_startup_failures():
         nonlocal attempts
         attempts += 1
         if attempts < 3:
-            service._sdk_terminal_code = 1006
+            service._sdk_terminal_code = code
             service._sdk_connection_error = TimeoutError()
             raise RuntimeError("transient startup timeout")
         service._sdk_connected.set()

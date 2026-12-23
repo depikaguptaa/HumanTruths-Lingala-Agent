@@ -446,7 +446,7 @@ class InterviewController(FrameProcessor):
                 hold = (
                     1.25
                     if decision.intent == "unclear"
-                    else max(1.15 if stage_before == Stage.OPENING else 0.30, self.pause_window)
+                    else max(0.95 if stage_before == Stage.OPENING else 0.30, self.pause_window)
                 )
                 await asyncio.sleep(max(0, started + hold - time.monotonic()))
             if task_id != self.current_task_id or self.speaking:
@@ -996,7 +996,7 @@ class LiveRecognition(GladiaSTTService):
                 return
             except RuntimeError:
                 transient = self._sdk_terminal_code == 3008 or (
-                    self._sdk_terminal_code == 1006
+                    self._sdk_terminal_code in (None, 1006)
                     and isinstance(self._sdk_connection_error, (TimeoutError, GladiaTimeout))
                 )
                 error = self._sdk_connection_error
@@ -1073,6 +1073,11 @@ class LiveRecognition(GladiaSTTService):
                         "kobanga",
                         "libota",
                         "motema",
+                        "natyelaka",
+                        "nabangaka",
+                        "mangwɛlɛ",
+                        "ntango",
+                        "minganga",
                         "nakanisi",
                         "makanisi",
                         "bana",
