@@ -882,6 +882,9 @@ class LatencyTap(FrameProcessor):
         if not parts:
             self.key = key
             return False
+        metric = getattr(self.controller, "active_turn_metric", None)
+        if metric is not None:
+            metric["response_kind"] = "prompt_cache"
         self.controller.observe_audio()
         await self.push_frame(TTSStartedFrame())
         for data, rate, channels in parts:

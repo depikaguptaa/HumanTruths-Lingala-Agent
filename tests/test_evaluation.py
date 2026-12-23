@@ -31,3 +31,11 @@ def test_grounded_and_reviewed():
     assert not grade(d, {q: False})[q]
     for field, value in [("answer", "invented"), ("themes", []), ("evidence_turn_ids", ["b"])]:
         assert not grade(dict(d, findings=[dict(f, **{field: value})]), {q: True})[q]
+
+
+def test_tts_latency_excludes_zero_cost_cached_replies():
+    metrics = [
+        {"response_kind": "dynamic", "stage_offsets_ms": {"tts_first_audio_ms": 172}},
+        {"response_kind": "prompt_cache", "stage_offsets_ms": {"tts_first_audio_ms": 0}},
+    ]
+    assert ev["stage_stats"](metrics, "tts_first_audio_ms", "dynamic") == [1, 172, 172]

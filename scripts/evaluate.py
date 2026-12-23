@@ -67,6 +67,16 @@ def stats(xs):
     return [len(xs), median(xs), sorted(xs)[math.ceil(0.95 * len(xs)) - 1]] if xs else None
 
 
+def stage_stats(metrics, key, response_kind=None):
+    values = [
+        metric["stage_offsets_ms"][key]
+        for metric in metrics
+        if metric["stage_offsets_ms"].get(key) is not None
+        and (response_kind is None or metric.get("response_kind") == response_kind)
+    ]
+    return stats(values)
+
+
 def score_words(labels, turns):
     # Concatenate within question so split/merged finals and deletions still count.
     groups = {
@@ -157,15 +167,6 @@ def evaluate(client, server, reviews):
                     play.append(round((peer[i] - first) * 1000))
         metrics = d.get("metrics", [])
 
-        def stage(key):
-            return stats(
-                [
-                    m["stage_offsets_ms"][key]
-                    for m in metrics
-                    if m["stage_offsets_ms"].get(key) is not None
-                ]
-            )
-
         turns = [t for t in d.get("turns", []) if t["speaker"] == "participant"]
         err, n, mixed = score_words(labels, turns) if case not in EXIT else (0, 0, None)
         interrupted = sum(
@@ -200,9 +201,11 @@ def evaluate(client, server, reviews):
                 {
                     "1 peer": stats(list(map(int, re.findall(r"peer_ms (\d+)", chunk)))),
                     "2 vad": stats(vad),
-                    "3 stt": stage("speech_end_to_final_transcript_ms"),
-                    "4 llm": stage("llm_ms"),
-                    "5 tts incl cache": stage("tts_first_audio_ms"),
+                    "3 stt": stage_stats(metrics, "speech_end_to_final_transcript_ms"),
+                    "4 llm": stage_stats(metrics, "llm_ms"),
+                    "5 tts provider first audio": stage_stats(
+                        metrics, "tts_first_audio_ms", "dynamic"
+                    ),
                     "6 playback": stats(play),
                     "7 barge": stops,
                     "8 interrupted": bool(
