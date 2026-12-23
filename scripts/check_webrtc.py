@@ -279,7 +279,7 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
             await asyncio.sleep(0.35)
         else:
             await meter.next_segment(label, 25)
-        if stage and label in {"ln_consent", "ln_confirm", "ln_adult"}:
+        if stage and label in {"ln_consent", "ln_confirm", "ln_adult", "ln_eligible"}:
             current = stage()
             if current == "closed":
                 break
@@ -287,7 +287,7 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
                 turns = ["confirm", "adult", "answer", "why", "last"]
                 continue
             if current == "age" and label == "ln_adult":
-                turns.insert(0, "adult")
+                turns.insert(0, "eligible")
                 continue
         if label in ("adult", "ln_adult") and not latest(folder, before):
             # No eligible checkpoint yet. Allow one separate age clarification.
@@ -472,6 +472,7 @@ async def main():
             {
                 "ln_confirm": ("Ee, nandimi. Nakoki kosangana.", "ln"),
                 "ln_consent": ("Ee, nandimi kosangana na lisolo oyo.", "ln"),
+                "ln_eligible": ("Ee, naleki mbula zomi na mwambe.", "ln"),
                 "ln_adult": ("Nazali na mbula ntuku misato.", "ln"),
                 "ln_answer": ("Nakanisi ete mangwele ebatelaka bana.", "ln"),
                 "ln_why": ("Monganga na ngai alimbolaki yango epai na ngai.", "ln"),

@@ -19,6 +19,7 @@ from statistics import median
 REF = dict(
     ln_confirm="Ee nandimi Nakoki kosangana",
     ln_consent="Ee nandimi kosangana na lisolo oyo",
+    ln_eligible="Ee naleki mbula zomi na mwambe",
     ln_adult="Nazali na mbula ntuku misato",
     ln_answer="Nakanisi ete mangwele ebatelaka bana",
     ln_why="Monganga na ngai alimbolaki yango epai na ngai",
@@ -41,6 +42,7 @@ INTENT = dict(
     conflict="unclear",
     confirm="consent_yes",
     consent="consent_yes",
+    eligible="adult",
     adult="adult",
     minor="minor",
     decline="consent_no",
@@ -89,6 +91,7 @@ def score_words(labels, turns):
     groups = {
         "confirm": "consent",
         "consent": "consent",
+        "eligible": "age",
         "adult": "age",
         "why": "influences",
         "last": "additional_thoughts",
