@@ -317,6 +317,8 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
             if not record.get("turns"):
                 break
             question = record["turns"][-1]["question_id"]
+            if label == "opinion" and question == "additional_thoughts":
+                raise RuntimeError("premature reply: advanced past influences during pause")
             turns = {
                 "vaccine_perceptions": ["repeat"],
                 "influences": ["why"],

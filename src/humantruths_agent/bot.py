@@ -509,7 +509,13 @@ class InterviewController(FrameProcessor):
                 hold = (
                     1.25
                     if decision.intent == "unclear"
-                    else max(0.95 if stage_before == Stage.OPENING else 0.30, self.pause_window)
+                    else max(
+                        # Leave room for a reflective pause plus VAD onset jitter.
+                        1.20
+                        if stage_before == Stage.OPENING and len(self.fragments) == 1
+                        else 0.30,
+                        self.pause_window,
+                    )
                 )
                 await asyncio.sleep(max(0, started + hold - time.monotonic()))
             if task_id != self.current_task_id or self.speaking:
@@ -682,7 +688,10 @@ class InterviewController(FrameProcessor):
                             logger.warning("Final TTS completion was not observed")
                     await self._close(self.flow.outcome or outcome)
                 else:
-                    await self._close(outcome, closing_tts_text=decision.reply)
+                    cached = isinstance(self.playback, LatencyTap) and self.playback.cached(
+                        decision.reply
+                    )
+                    await self._close(outcome, closing_tts_text="" if cached else decision.reply)
                     self.pending_tts_stopped = asyncio.Event()
                     self.pending_agent_text = decision.reply
                     self.pending_agent_kind = "closing"
@@ -948,10 +957,16 @@ class LatencyTap(FrameProcessor):
         self.key = None
         self.parts = []
 
+    @staticmethod
+    def cached(text):
+        return _PROMPTS.get(
+            (os.getenv("ELEVENLABS_MODEL"), os.getenv("ELEVENLABS_VOICE_ID"), "ln", text)
+        )
+
     async def replay(self, text):
         self.parts = []
         self.key = None
-        if self.controller.pending_agent_kind not in {"interview", "gate", "consent"}:
+        if self.controller.pending_agent_kind not in {"interview", "gate", "consent", "closing"}:
             return False
         key = (os.getenv("ELEVENLABS_MODEL"), os.getenv("ELEVENLABS_VOICE_ID"), "ln", text)
         parts = _PROMPTS.get(key)

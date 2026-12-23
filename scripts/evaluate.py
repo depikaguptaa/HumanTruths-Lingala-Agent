@@ -217,7 +217,11 @@ def evaluate(client, server, reviews, output_dir=None):
             bool(t.get("interrupted")) for t in d.get("turns", []) if t["speaker"] == "agent"
         )
         stops = list(map(int, re.findall(r"barge_ms (-?\d+)", chunk)))
-        premature = "premature reply" in chunk
+        # A canceled prompt may never reach the peer. Detect progression
+        # within a scripted answer, including a pause between clauses.
+        premature = "premature reply" in chunk or any(
+            a <= t < b for _, a, b in stim for k, t, _ in ev if k == "intent"
+        )
         expected = EXIT.get(case, "completed")
         ok = d["outcome"] == expected
         pending |= not ok or "call failed" in chunk

@@ -1136,3 +1136,34 @@ def test_lingala_only_requires_explicit_selection(monkeypatch):
     monkeypatch.setenv("GLADIA_LINGALA_ONLY", "1")
     single = recognition_languages()
     assert single.languages == ["ln"] and not single.code_switching
+
+
+async def test_reflective_pause_preserves_opinion_before_influences(tmp_path, monkeypatch):
+    from pipecat.frames.frames import VADUserStoppedSpeakingFrame
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    luna = UncalledLuna()
+    luna.turn = AsyncMock(
+        return_value=TurnDecision(intent="answer", reply="Nini?", early_answer=False)
+    )
+    c = InterviewController(luna, tmp_path)
+    c.push_frame = AsyncMock()
+    c._speak = AsyncMock()
+    c.flow.stage = Stage.OPENING
+    c.question_id = "vaccine_perceptions"
+    c.flow.consent_confirmed = c.flow.adult_confirmed = True
+    c.record = CallRecord(tmp_path)
+    for i, text in enumerate(["Nakanisi ete mangwele ezali na ntina.", "Mpo na bana na ngai."]):
+        for frame in (
+            VADUserStartedSpeakingFrame(),
+            TranscriptionFrame(text, "p", str(i)),
+            VADUserStoppedSpeakingFrame(),
+        ):
+            await c.process_frame(frame, FrameDirection.DOWNSTREAM)
+        if not i:
+            await asyncio.sleep(1.02)
+            c._speak.assert_not_awaited()
+    await c.turn_task
+    assert c.flow.stage == Stage.FOLLOW_UP
+    assert c.record.turns[0].question_id == "vaccine_perceptions"
+    assert c.record.turns[0].text == "Nakanisi ete mangwele ezali na ntina. Mpo na bana na ngai."
