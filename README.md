@@ -24,7 +24,7 @@ docker compose exec -T agent python -u - --execute interrupt < scripts/check_web
 If WebRTC audio is unavailable, run the same scenario through local PCM with ElevenLabs Scribe v3 Live. Replace `interrupt` with `lingala` for a Lingala-only caller.
 
 ```sh
-docker compose exec -T -e STT_PROVIDER=elevenlabs -e ELEVENLABS_STT_END_OF_TURN_SILENCE_MS=250 -e OPENAI_HEDGE_AFTER_MS=400 agent python -u - --execute --pcm interrupt < scripts/check_webrtc.py
+docker compose exec -T agent python -u - --execute --pcm interrupt < scripts/check_webrtc.py
 ```
 
 The check expects a completed interview, extracted answers and an interrupted agent turn. It prints the call ID and timing measurements.
