@@ -39,3 +39,11 @@ def test_tts_latency_excludes_zero_cost_cached_replies():
         {"response_kind": "prompt_cache", "stage_offsets_ms": {"tts_first_audio_ms": 0}},
     ]
     assert ev["stage_stats"](metrics, "tts_first_audio_ms", "dynamic") == [1, 172, 172]
+
+
+def test_lingala_only_reference_uses_correct_question_ids():
+    labels = ["ln_consent", "ln_adult", "ln_answer", "ln_why", "ln_last"]
+    questions = ["consent", "age", q, "influences", "additional_thoughts"]
+    turns = [dict(question_id=k, text=ev["REF"][label]) for k, label in zip(questions, labels)]
+    errors, total, mixed = ev["score_words"](labels, turns)
+    assert errors == 0 and total > 0 and mixed is None

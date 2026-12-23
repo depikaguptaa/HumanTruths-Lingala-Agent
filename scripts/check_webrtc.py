@@ -243,6 +243,8 @@ async def interact(case, clips, folder, before, caller, meter):
                 "trust": "trust",
                 "fear": "fear",
             }.get(case, "answer")
+        if case == "lingala":
+            label = "ln_" + label
         pcm = clips[label]
         if label == "opinion":
             pcm += bytes(38400 if case == "shortpause" else 76800) + clips["extra"]
@@ -271,13 +273,13 @@ async def interact(case, clips, folder, before, caller, meter):
             await asyncio.sleep(0.35)
         else:
             await meter.next_segment(label, 25)
-        if label == "adult" and not latest(folder, before):
+        if label in ("adult", "ln_adult") and not latest(folder, before):
             # No eligible checkpoint yet. Allow one separate age clarification.
             if age_repeated:
                 raise RuntimeError("eligibility unresolved")
             age_repeated = True
             turns.insert(0, "adult")
-        if label in (
+        if label.removeprefix("ln_") in (
             "answer",
             "mixed",
             "opinion",
@@ -395,6 +397,7 @@ async def main():
         "cases",
         nargs="+",
         choices=[
+            "lingala",
             "uncertain",
             "conflict",
             "noise",
@@ -432,6 +435,16 @@ async def main():
         "decline": ("Non, je refuse de participer.", "fr"),
         "withdraw": ("Arrêtez cet entretien, je retire mon consentement.", "fr"),
     }
+    if "lingala" in args.cases:
+        texts.update(
+            {
+                "ln_consent": ("Ee, nandimi kosangana na lisolo oyo.", "ln"),
+                "ln_adult": ("Nazali na mbula ntuku misato.", "ln"),
+                "ln_answer": ("Nakanisi ete mangwele ebatelaka bana.", "ln"),
+                "ln_why": ("Monganga na ngai alimbolaki yango epai na ngai.", "ln"),
+                "ln_last": ("Nalingi koyeba makambo mingi koleka.", "ln"),
+            }
+        )
     print("Local PCM" if args.pcm else "WebRTC", "synthetic ElevenLabs caller", args.cases)
     if not args.execute:
         return
@@ -449,6 +462,8 @@ async def main():
             selected.add("pause")
         full = bool(selected & {"normal", "interrupt", "pause", "trust", "fear", "noise"})
         for name, pair in texts.items():
+            if selected == {"lingala"} and not name.startswith("ln_"):
+                continue
             if name in {"uncertain", "conflict"} and name not in selected:
                 continue
             if (

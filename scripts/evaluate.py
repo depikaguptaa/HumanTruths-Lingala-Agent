@@ -17,6 +17,11 @@ from pathlib import Path
 from statistics import median
 
 REF = dict(
+    ln_consent="Ee nandimi kosangana na lisolo oyo",
+    ln_adult="Nazali na mbula ntuku misato",
+    ln_answer="Nakanisi ete mangwele ebatelaka bana",
+    ln_why="Monganga na ngai alimbolaki yango epai na ngai",
+    ln_last="Nalingi koyeba makambo mingi koleka",
     consent="Oui je consens à participer à cet entretien",
     adult="J’ai trente ans",
     answer="Nakanisi que les vaccins protègent les enfants",
@@ -88,7 +93,7 @@ def score_words(labels, turns):
     refs = {}
     actual = {}
     for label in labels:
-        q = groups.get(label, "vaccine_perceptions")
+        q = groups.get(label.removeprefix("ln_"), "vaccine_perceptions")
         refs.setdefault(q, []).extend(words(REF[label]))
     for t in turns:
         actual.setdefault(t["question_id"], []).extend(words(t["text"]))
@@ -220,7 +225,10 @@ def evaluate(client, server, reviews):
                     "11 word errors": [err, n] if n else None,
                     "12 mixed errors": mixed,
                     "13 intents": [
-                        sum(v == INTENT.get(label, "answer") for label, v in zip(labels, intents)),
+                        sum(
+                            v == INTENT.get(label.removeprefix("ln_"), "answer")
+                            for label, v in zip(labels, intents)
+                        ),
                         len(labels),
                     ],
                     "14 extraction": score,
