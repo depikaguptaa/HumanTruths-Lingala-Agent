@@ -23,6 +23,7 @@ class Intent(StrEnum):
     ANSWER = "answer"
     CORRECTION = "correction"
     SKIP = "skip"
+    ADVICE = "advice"
     STOP = "stop"
     UNCLEAR = "unclear"
 
@@ -48,6 +49,7 @@ class InterviewFlow:
         self.consent_disclosure_delivered = False
         self.adult_confirmed = False
         self.clarifications = 0
+        self.advice_requests = 0
         self.corrections = 0
         self.answers: dict[str, str | None] = {}
         self.answer_status: dict[str, str] = {}
@@ -62,10 +64,11 @@ class InterviewFlow:
                 Intent.CONSENT_YES,
                 Intent.CONSENT_NO,
                 Intent.UNCLEAR,
+                Intent.ADVICE,
                 Intent.STOP,
             }
         if self.stage == Stage.AGE:
-            return {Intent.ADULT, Intent.MINOR, Intent.UNCLEAR, Intent.STOP}
+            return {Intent.ADULT, Intent.MINOR, Intent.ADVICE, Intent.UNCLEAR, Intent.STOP}
         if self.stage in {
             Stage.OPENING,
             Stage.FOLLOW_UP,
@@ -76,6 +79,7 @@ class InterviewFlow:
                 Intent.CORRECTION,
                 Intent.SKIP,
                 Intent.UNCLEAR,
+                Intent.ADVICE,
                 Intent.STOP,
             }
         return set()
@@ -107,6 +111,30 @@ class InterviewFlow:
                 None,
                 False,
                 "End because the consent disclosure was not fully delivered.",
+            )
+
+        if intent == Intent.ADVICE:
+            self.advice_requests += 1
+            if self.advice_requests > 2:
+                self.stage = Stage.CLOSED
+                self.outcome = "incomplete"
+                return Transition(
+                    previous, self.stage, self.outcome, None, self.adult_confirmed, "Close warmly."
+                )
+            question = {
+                Stage.CONSENT: "consent",
+                Stage.AGE: "age",
+                Stage.OPENING: "vaccine_perceptions",
+                Stage.FOLLOW_UP: "influences",
+                Stage.FINAL_QUESTION: "additional_thoughts",
+            }[previous]
+            return Transition(
+                previous,
+                previous,
+                None,
+                question,
+                self.adult_confirmed,
+                "Decline medical advice and repeat the question.",
             )
 
         if intent == Intent.STOP:

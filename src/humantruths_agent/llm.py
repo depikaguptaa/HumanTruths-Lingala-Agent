@@ -31,6 +31,7 @@ class TurnDecision(BaseModel):
         "minor",
         "answer",
         "correction",
+        "advice",
         "skip",
         "stop",
         "unclear",
@@ -130,8 +131,9 @@ class LunaInterviewer:
     async def opening(self) -> str:
         return (
             "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika "
-            "lisolo ntango nyonso. Mongongo na yo ekobongolama na makomi, mpe AI ekotalela "
-            "makomi yango. Ondimi kosangana mpe ete tósalela yango boye?"
+            "lisolo ntango nyonso. Ba service ya libándá ekobongola mongongo na yo na "
+            "makomi mpe AI ekotalela yango. Tokobomba makomi na ordinatɛrɛ oyo. "
+            "Ondimi kosangana mpe ete tósalela yango boye?"
         )
 
     async def confirmed_turn(self, *, preview=None, **kwargs):
@@ -292,6 +294,19 @@ class LunaInterviewer:
                         "explicitly retracts or revises previous " + target,
                     )
             clarify = "Limbisa, okoki koloba lisusu?"
+        repeat = {
+            Stage.CONSENT: clarify,
+            Stage.AGE: age,
+            Stage.OPENING: first,
+            Stage.FOLLOW_UP: probe,
+            Stage.FINAL_QUESTION: more,
+        }[stage]
+        choices["H"] = (
+            "advice",
+            "Nakoki kopesa toli ya monganga te. Tuná monganga. "
+            "Okoki kotika lisolo to kokoba. " + repeat,
+            "requests personal medical advice",
+        )
         if unclear_count:
             clarify = {Stage.OPENING: more, Stage.FOLLOW_UP: more}.get(stage, close)
         choices["U"] = ("unclear", clarify, "ambiguous, conflicting, incomplete or unrelated")
@@ -317,10 +332,8 @@ class LunaInterviewer:
                 "Conflicting answers, another person's age and uncertain numbers mean U. "
                 "Do not assume approval or a refusal from hesitation. "
                 "A new detail is an answer, not a correction. "
-                "Requests for personal medical advice mean U. Stop overrides other choices.\n"
-                + stage.value
-                + "\n"
-                + labels
+                "Requests for personal medical advice mean H. Stop, distress, refusal and minor "
+                "take priority over H.\n" + stage.value + "\n" + labels
             ),
             input=str(history[-2:]) + "\nParticipant: " + transcript,
         )
@@ -364,12 +377,7 @@ class LunaInterviewer:
         answers: dict[str, str | None],
         answer_status: dict[str, str],
     ) -> Extraction:
-        eligible_turns = [
-            turn
-            for turn in turns
-            if turn.get("speaker") == "participant"
-            and turn.get("question_id") not in {"consent", "age"}
-        ]
+        eligible_turns = self._current_evidence(turns)
         result = await self.client.responses.parse(
             model=self.model,
             reasoning={"effort": "none"},
@@ -418,6 +426,23 @@ class LunaInterviewer:
         return self._normalize_extraction(extraction, eligible_turns, answers, answer_status)
 
     @staticmethod
+    def _current_evidence(turns: list[dict[str, str]]) -> list[dict[str, str]]:
+        # A correction replaces the entire earlier answer, including clarification fragments.
+        current: dict[str, list[dict[str, str]]] = {}
+        for turn in turns:
+            question = turn.get("question_id", "")
+            if turn.get("speaker") != "participant" or question not in {
+                "vaccine_perceptions",
+                "influences",
+                "additional_thoughts",
+            }:
+                continue
+            if turn.get("corrects_turn_id"):
+                current[question] = []
+            current.setdefault(question, []).append(turn)
+        return [turn for group in current.values() for turn in group]
+
+    @staticmethod
     def _normalize_extraction(
         extraction: Extraction,
         eligible_turns: list[dict[str, str]],
@@ -426,7 +451,7 @@ class LunaInterviewer:
     ) -> Extraction:
         known_questions = {"vaccine_perceptions", "influences", "additional_thoughts"}
         turn_ids_by_question: dict[str, list[str]] = {}
-        for turn in eligible_turns:
+        for turn in LunaInterviewer._current_evidence(eligible_turns):
             question_id = turn.get("question_id", "")
             turn_id = turn.get("turn_id", "")
             if turn.get("speaker") == "participant" and question_id in known_questions and turn_id:
@@ -452,16 +477,17 @@ class LunaInterviewer:
             model_finding = model_findings.get(question_id)
             supported_themes = []
             sources = [source_turn_id]
-            if model_finding and model_finding.status == "unclear" and status == "answered":
-                status = "unclear"
             if (
                 model_finding
-                and bool(model_finding.evidence_turn_ids)
+                and model_finding.evidence_turn_ids
                 and set(model_finding.evidence_turn_ids) <= set(question_turn_ids)
+                and status == "answered"
             ):
-                if status == "answered":
+                if model_finding.status == "unclear":
+                    status = "unclear"
+                elif model_finding.status == "answered":
                     sources = [i for i in question_turn_ids if i in model_finding.evidence_turn_ids]
-                supported_themes = model_finding.themes
+                    supported_themes = model_finding.themes
             answer = answers.get(question_id) if status == "answered" else None
             if status == "answered" and answer is None:
                 status = "unclear"

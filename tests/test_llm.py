@@ -314,3 +314,56 @@ async def test_confirmed_preview_uses_only_one_backup(monkeypatch):
         await interviewer.finish_usage()
     finally:
         await interviewer.client.close()
+
+
+@pytest.mark.parametrize(
+    "ids,status",
+    [
+        (["old"], "answered"),
+        (["old", "new"], "answered"),
+        (["middle"], "unclear"),
+        (["other"], "answered"),
+        (["new"], "answered"),
+    ],
+)
+def test_corrections_replace_all_previous_evidence(ids, status):
+    q = "vaccine_perceptions"
+    turns = [
+        dict(turn_id=i, speaker="participant", question_id=q, text=text, corrects_turn_id=prior)
+        for i, text, prior in [
+            ("fragment", "I think", ""),
+            ("old", "I agree", ""),
+            ("middle", "I am unsure", "old"),
+            ("new", "I disagree", "middle"),
+        ]
+    ]
+    turns.append(
+        dict(turn_id="other", speaker="participant", question_id="influences", text="Family")
+    )
+    assert LunaInterviewer._current_evidence(turns) == turns[-2:]
+    model = Finding(
+        question_id=q, status=status, answer=None, themes=["theme"], evidence_turn_ids=ids
+    )
+    finding = LunaInterviewer._normalize_extraction(
+        Extraction(findings=[model]), turns, {q: "I disagree"}, {q: "answered"}
+    ).findings[0]
+    assert finding.answer == "I disagree" and finding.status == "answered"
+    assert finding.evidence_turn_ids == ["new"]
+    assert finding.themes == (["theme"] if ids == ["new"] else [])
+
+
+async def test_advice_boundary_and_disclosure():
+    interviewer = LunaInterviewer(api_key="test")
+    interviewer.client = FakeClient(SimpleNamespace(intent="H"))
+    disclosure = await interviewer.opening()
+    assert "libándá" in disclosure and "Tokobomba makomi" in disclosure
+    decision = await interviewer.turn(
+        stage=Stage.OPENING,
+        transcript="Dois-je me faire vacciner?",
+        instruction="",
+        history=[],
+        unclear_count=0,
+    )
+    await interviewer.finish_usage()
+    assert decision.intent == "advice"
+    assert "toli ya monganga te" in decision.reply and "Makanisi na yo" in decision.reply

@@ -46,6 +46,12 @@ def test_call_orders():
                     assert child.outcome == "ineligible"
                 if intent == Intent.CONSENT_NO:
                     assert child.outcome == "declined"
+                if intent == Intent.ADVICE:
+                    assert child.answers == flow.answers and not result.record_answer
+                    if flow.advice_requests == 2:
+                        assert child.outcome == "incomplete" and child.stage == Stage.CLOSED
+                    else:
+                        assert child.stage == stage and child.outcome is None
                 if intent == Intent.UNCLEAR:
                     assert (child.stage == stage) == (not clarified), trace
                 if intent == Intent.CORRECTION:
@@ -64,7 +70,14 @@ def test_call_orders():
     flow.mark_consent_disclosure_delivered()
     walk(flow, [])
     print("Terminal paths:", outcomes.total(), dict(outcomes))
-    assert set(outcomes) == {"completed", "withdrawn", "declined", "ineligible", "unconfirmed"}
+    assert set(outcomes) == {
+        "completed",
+        "withdrawn",
+        "declined",
+        "ineligible",
+        "unconfirmed",
+        "incomplete",
+    }
 
 
 def test_unfinished_disclosure_blocks_every_intent():

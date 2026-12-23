@@ -532,7 +532,9 @@ class InterviewController(FrameProcessor):
                 else None
             )
             logger.info("Timing intent %.3f %s", time.monotonic(), decision.intent)
-            participant_question_id = correction_target or self.question_id
+            participant_question_id = (
+                None if decision.intent == "advice" else (correction_target or self.question_id)
+            )
             transition = self.flow.transition(
                 decision.intent,
                 transcript,
@@ -781,6 +783,7 @@ class InterviewController(FrameProcessor):
                 payload = [
                     {
                         "turn_id": turn.turn_id,
+                        "corrects_turn_id": turn.corrects_turn_id or "",
                         "question_id": turn.question_id or "",
                         "speaker": turn.speaker,
                         "text": turn.text,
