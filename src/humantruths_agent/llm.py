@@ -209,6 +209,16 @@ class LunaInterviewer:
                 Stage.FOLLOW_UP: "reason, source, experience or influence",
                 Stage.FINAL_QUESTION: "additional thought, information need or nothing else",
             }
+            if stage == Stage.FINAL_QUESTION:
+                choices["S"] = (
+                    "stop",
+                    close,
+                    "explicit request to stop or withdraw consent. Polite completion is A",
+                )
+                criteria[stage] = (
+                    "additional thought or normal completion including nothing more to add, "
+                    "even when thanking the interviewer"
+                )
             choices["A"] = ("answer", next_line, criteria[stage])
             choices["K"] = (
                 "skip",
@@ -218,6 +228,16 @@ class LunaInterviewer:
             if stage == Stage.OPENING:
                 choices.update(
                     {
+                        "Q": (
+                            "answer",
+                            "Mituna nini ozali na yango?",
+                            "asks or reports questions about vaccines without seeking advice",
+                        ),
+                        "B": (
+                            "answer",
+                            "Nini omoná to oyoká oyo etindi yo okanisa bongo?",
+                            "describes a benefit of vaccination",
+                        ),
                         "F": (
                             "answer",
                             "Ndenge nini libota na yo esalisaki yo kokanisa bongo?",
