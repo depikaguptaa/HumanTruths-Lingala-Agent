@@ -1006,18 +1006,17 @@ class LiveRecognition(GladiaSTTService):
                     and isinstance(self._sdk_connection_error, (TimeoutError, GladiaTimeout))
                 )
                 error = self._sdk_connection_error
-                if (
-                    attempt == 0
-                    and getattr(error, "status", None) == 429
-                    and attempt + 1 < max_start_attempts
-                ):
+                if self._sdk_terminal_code == 4429 or getattr(error, "status", None) == 429:
+                    if attempt + 1 >= max_start_attempts:
+                        raise
                     headers = getattr(error, "response_headers", None) or {}
-                    value = next((v for k, v in headers.items() if k.lower() == "retry-after"), "1")
-                    # Keep retry delays within the local setup budget.
+                    value = next((v for k, v in headers.items() if k.lower() == "retry-after"), "0")
+                    # Leave room for three 16s attempts within the media deadline.
                     if not str(value).isdigit() or int(value) > 3:
                         raise
-                    logger.warning("Gladia rate limited, retrying after %s seconds", value)
-                    await asyncio.sleep(max(0.3, int(value)))
+                    delay = max(1.5 * (attempt + 1), int(value))
+                    logger.warning("Gladia rate limited, retrying after %.1fs", delay)
+                    await asyncio.sleep(delay)
                     continue
                 if attempt + 1 >= max_start_attempts or not transient:
                     raise

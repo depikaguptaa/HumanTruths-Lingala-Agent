@@ -906,7 +906,7 @@ async def test_rate_limit_obeys_startup_budget(monkeypatch):
 
     sleep = AsyncMock()
     monkeypatch.setattr(asyncio, "sleep", sleep)
-    for delay, expected in [("2", 2), ("60", 1)]:
+    for delay, expected in [("2", 3), ("60", 1)]:
         service = LiveRecognition(api_key="test", sample_rate=16000)
 
         async def fail(instance=service, seconds=delay):
@@ -920,7 +920,18 @@ async def test_rate_limit_obeys_startup_budget(monkeypatch):
         with pytest.raises(RuntimeError, match="limited"):
             await service._connect()
         assert mock.await_count == expected
-    sleep.assert_awaited_once_with(2)
+    assert [entry.args[0] for entry in sleep.await_args_list] == [2, 3]
+    sleep.reset_mock()
+    service = LiveRecognition(api_key="test", sample_rate=16000)
+
+    async def limited():
+        service._sdk_terminal_code = 4429
+        raise RuntimeError("socket limited")
+
+    monkeypatch.setattr(service, "_start_sdk", limited)
+    with pytest.raises(RuntimeError, match="socket limited"):
+        await service._connect()
+    assert [entry.args[0] for entry in sleep.await_args_list] == [1.5, 3]
 
 
 async def test_silence_reminds_then_closes_without_consent(tmp_path):
