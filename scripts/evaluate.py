@@ -3,6 +3,7 @@ python scripts/evaluate.py CLIENT_LOG SERVER_LOG [REVIEW_JSON]
 Server log: docker compose logs --no-log-prefix agent. Same container clock required.
 Review JSON maps call UUID to question ID to boolean. Mark true only if answer
 and themes preserve the scripted meaning without unsupported additions.
+Set HT_EVAL_OUTPUT_DIR when call records are stored outside output/.
 Opening keys: normal protects children, interrupt questions about side effects,
 pause vaccines matter for my children. Influences: family AND doctor.
 Additional thoughts: wants clear information. Missing reviews stay unscored.
@@ -10,6 +11,7 @@ Additional thoughts: wants clear information. Missing reviews stay unscored.
 
 import json
 import math
+import os
 import re
 import sys
 from collections import Counter
@@ -132,16 +134,30 @@ def extraction(d, review):
     return result
 
 
-def evaluate(client, server, reviews):
+def connection_stats(server):
+    services = {
+        "scribe_stt": "MultilingualScribeLiveSTTService",
+        "elevenlabs_tts": "ResilientDialogueTTSService",
+        "gladia_stt": "LiveRecognition",
+    }
+    report = {}
+    for name, service in services.items():
+        report[name] = {
+            "failed_connection_attempts": len(
+                re.findall(rf"{service}#\d+ connection attempt \d+ failed", server)
+            ),
+            "successful_reconnects": len(
+                re.findall(rf"{service}#\d+ reconnected successfully", server)
+            ),
+        }
+    report["scribe_session_started_messages"] = server.count("ElevenLabs session started")
+    return report
+
+
+def evaluate(client, server, reviews, output_dir=None):
     events = re.findall(r"Timing (\w+) ([\d.]+)(?: (\w+))?", server)
-    retries = len(re.findall(r"Gladia SDK websocket connection attempt [2-9]", server))
-    connected = server.count("Gladia SDK websocket connection attempt 1")
-    print(
-        "19 socket starts, retry attempts, failures",
-        connected,
-        retries,
-        server.count("Gladia handshake attempt"),
-    )
+    output_dir = Path(output_dir or os.getenv("HT_EVAL_OUTPUT_DIR", "output"))
+    print("provider connection attempts and recoveries", json.dumps(connection_stats(server)))
     costs = Counter()
     valid = completed = eligible = attempts = 0
     pending = False
@@ -154,7 +170,7 @@ def evaluate(client, server, reviews):
             pending = True
             continue
         uid = match[1]
-        d = json.loads(Path("output", uid + ".json").read_text())
+        d = json.loads((output_dir / f"{uid}.json").read_text())
         end = float(re.search(r"finished ([\d.]+)", chunk)[1])
         ev = [(k, float(t), v) for k, t, v in events if float(start) <= float(t) <= end]
         stim = [
@@ -245,7 +261,9 @@ def evaluate(client, server, reviews):
                     else None,
                     "16 withdrawal": ok and not turns if case == "withdraw" else None,
                     "17 outcome": d["outcome"],
-                    "18 extra answers": sum((Counter(labels) - Counter(set(labels))).values())
+                    "18 repeated answer stimuli": sum(
+                        (Counter(labels) - Counter(set(labels))).values()
+                    )
                     + sum(labels.count(x) for x in ("repeat", "remixed", "reopinion")),
                     "19 greeting": "greeting," in chunk,
                     "20 cost": cost,

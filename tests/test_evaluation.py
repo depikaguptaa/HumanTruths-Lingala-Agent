@@ -41,6 +41,24 @@ def test_tts_latency_excludes_zero_cost_cached_replies():
     assert ev["stage_stats"](metrics, "tts_first_audio_ms", "dynamic") == [1, 172, 172]
 
 
+def test_connection_report_counts_scribe_and_dialogue_tts_recovery():
+    log = "\n".join(
+        [
+            "MultilingualScribeLiveSTTService#0 connection attempt 1 failed",
+            "MultilingualScribeLiveSTTService#0 reconnected successfully on attempt 1",
+            "ResilientDialogueTTSService#0 connection attempt 1 failed",
+            "ElevenLabs session started",
+        ]
+    )
+    report = ev["connection_stats"](log)
+    assert report["scribe_stt"] == {
+        "failed_connection_attempts": 1,
+        "successful_reconnects": 1,
+    }
+    assert report["elevenlabs_tts"]["failed_connection_attempts"] == 1
+    assert report["scribe_session_started_messages"] == 1
+
+
 def test_lingala_only_reference_uses_correct_question_ids():
     labels = ["ln_consent", "ln_adult", "ln_answer", "ln_why", "ln_last"]
     questions = ["consent", "age", q, "influences", "additional_thoughts"]
