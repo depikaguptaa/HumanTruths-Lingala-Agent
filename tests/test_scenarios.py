@@ -94,3 +94,20 @@ async def test_cold_start_before_offer(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", get)
     await harness["wait_for_server"](7860)
     assert attempts == ["http://127.0.0.1:7860/client/"] * 2
+
+
+def test_interruption_plan_is_per_call_and_does_not_repeat_on_clarification():
+    import runpy
+    from pathlib import Path
+
+    plan = runpy.run_path(str(Path(__file__).parents[1] / "scripts/check_webrtc.py"))[
+        "planned_interruptions"
+    ]
+    remaining = plan("double")
+    assert remaining == {"mixed", "why"}
+    remaining.discard("mixed")
+    remaining.discard("why")
+    assert "why" not in remaining
+    assert plan("double") == {"mixed", "why"}
+    assert plan("interrupt") == {"mixed"}
+    assert not plan("normal")

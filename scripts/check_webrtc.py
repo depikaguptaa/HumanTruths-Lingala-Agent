@@ -199,6 +199,10 @@ async def call(case, clips, folder, before, port):
             await asyncio.gather(output_task, return_exceptions=True)
 
 
+def planned_interruptions(case):
+    return {"interrupt": {"mixed"}, "double": {"mixed", "why"}}.get(case, set())
+
+
 async def interact(case, clips, folder, before, caller, meter):
     if case == "noise":
         async with asyncio.timeout(60):
@@ -226,6 +230,7 @@ async def interact(case, clips, folder, before, caller, meter):
     if case == "withdraw":
         turns = ["consent", "adult", "withdraw"]
     age_repeated = False
+    remaining_interruptions = planned_interruptions(case)
     barging = False
     for _ in range(8):
         if not turns:
@@ -268,7 +273,8 @@ async def interact(case, clips, folder, before, caller, meter):
             raise RuntimeError("premature reply")
         print("peer_start", start)
         print(label, "peer_ms", round((start - caller.last_input) * 1000))
-        barging = label == "mixed" or (case == "double" and label == "why")
+        barging = label in remaining_interruptions
+        remaining_interruptions.discard(label)
         if barging:
             await asyncio.sleep(0.35)
         else:
@@ -532,7 +538,7 @@ async def main():
             failed.append(case)
         if case in ("interrupt", "double") and sum(
             bool(t.get("interrupted")) for t in record.get("turns", [])
-        ) < (2 if case == "double" else 1):
+        ) != len(planned_interruptions(case)):
             failed.append(case)
         if case == "noise" and any(t.get("interrupted") for t in record.get("turns", [])):
             failed.append(case)
