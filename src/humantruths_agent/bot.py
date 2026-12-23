@@ -1052,6 +1052,8 @@ class LiveRecognition(GladiaSTTService):
                         "bokono",
                         "lisalisi",
                         "mituna",
+                        "na mituna",
+                        "mituna na ngai",
                         "nazali",
                         "ntina",
                         "ngai",
@@ -1232,9 +1234,14 @@ async def bot(runner_args: RunnerArguments) -> None:
     for sender in runner_args.webrtc_connection.pc.getSenders():
         if getattr(sender, "kind", None) == "audio" and hasattr(sender, "_next_encoded_frame"):
             trace_sender(sender)
+    from .echo import EchoGuard, PlaybackReference
+
+    playback = PlaybackReference()
     transport = SmallWebRTCTransport(
         webrtc_connection=runner_args.webrtc_connection,
         params=TransportParams(
+            audio_in_filter=EchoGuard(playback),
+            audio_out_filter=playback,
             audio_in_enabled=True, audio_out_enabled=True, audio_out_10ms_chunks=1
         ),
     )
