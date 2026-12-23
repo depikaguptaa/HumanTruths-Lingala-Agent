@@ -180,11 +180,15 @@ def evaluate(client, server, reviews, output_dir=None):
         labels = [label for label, a, b in stim]
         peer = list(map(float, re.findall(r"peer_start ([\d.]+)", chunk)))
         vad = []
+        endpoints = []
         play = []
         intents = []
         for i, (label, a, b) in enumerate(stim):
             limit = stim[i + 1][1] if i + 1 < len(stim) else end
             onset = next((t for k, t, v in ev if k == "vad_start" and a <= t < limit), None)
+            stops_in_turn = [t for k, t, _ in ev if k == "vad_end" and b <= t < limit]
+            if stops_in_turn:
+                endpoints.append(round((stops_in_turn[-1] - b) * 1000))
             if onset:
                 vad.append(round((onset - a) * 1000))
             intents.append(next((v for k, t, v in ev if k == "intent" and a <= t < limit), None))
@@ -227,7 +231,7 @@ def evaluate(client, server, reviews, output_dir=None):
             json.dumps(
                 {
                     "1 peer": stats(list(map(int, re.findall(r"peer_ms (\d+)", chunk)))),
-                    "2 vad": stats(vad),
+                    "2 vad": {"onset": stats(vad), "input_end_to_vad_stop": stats(endpoints)},
                     "3 transcript finalization": {
                         "final_vs_vad_stop": stage_stats(
                             metrics, "transcript_final_vs_vad_stop_ms"

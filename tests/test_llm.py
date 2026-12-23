@@ -293,3 +293,24 @@ def test_extraction_keeps_grounded_theme_when_followup_turn_is_not_cited() -> No
     assert normalized.findings[0].themes == ["Protects children"]
     assert normalized.findings[0].evidence_turn_ids == ["first"]
     assert normalized.findings[0].answer == "Nakanisi mangwele ebatelaka bana."
+
+
+async def test_confirmed_preview_uses_only_one_backup(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setenv("OPENAI_HEDGE_AFTER_MS", "5")
+    interviewer = LunaInterviewer(api_key="test")
+    interviewer.turn = AsyncMock(return_value="backup")
+    preview = asyncio.get_running_loop().create_future()
+    try:
+        result = await interviewer.confirmed_turn(stage=Stage.OPENING, preview=preview)
+        assert result == "backup"
+        interviewer.turn.assert_awaited_once_with(
+            stage=Stage.OPENING, request_kind="classification_hedge"
+        )
+        assert not preview.cancelled()
+        preview.set_result("late")
+        await interviewer.finish_usage()
+    finally:
+        await interviewer.client.close()

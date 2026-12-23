@@ -467,13 +467,18 @@ class InterviewController(FrameProcessor):
             # deadline, without racing two eligibility decisions.
             async with asyncio.timeout(18):
                 decision = None
-                if preview is not None:
+                options = {}
+                if preview is not None and isinstance(self.luna, LunaInterviewer):
+                    # Only a matching final can promote a speculative request.
+                    options["preview"] = preview
+                elif preview is not None:
                     try:
                         decision = await asyncio.wait_for(preview, timeout=1.0)
                     except Exception:
                         logger.warning("Preview failed, classifying final transcript")
                 if decision is None:
                     decision = await classify(
+                        **options,
                         stage=stage_before,
                         transcript=transcript,
                         instruction=instruction,
@@ -1440,7 +1445,7 @@ def interview_vad():
     return SileroVADAnalyzer(
         params=VADParams(
             start_secs=0.032,
-            stop_secs=0.36 if configured_stt_provider() == "elevenlabs" else TURN_SILENCE_SECONDS,
+            stop_secs=0.256 if configured_stt_provider() == "elevenlabs" else TURN_SILENCE_SECONDS,
             min_volume=0.38,
             confidence=0.65,
         )

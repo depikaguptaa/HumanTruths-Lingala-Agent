@@ -134,17 +134,26 @@ class LunaInterviewer:
             "makomi yango. Ondimi kosangana mpe ete tósalela yango boye?"
         )
 
-    async def confirmed_turn(self, **kwargs):
+    async def confirmed_turn(self, *, preview=None, **kwargs):
         # Never race eligibility decisions, speculative transcripts or extraction.
         if kwargs["stage"] not in {Stage.OPENING, Stage.FOLLOW_UP, Stage.FINAL_QUESTION}:
             return await self.turn(request_kind="classification", **kwargs)
+        if preview is not None and not self.hedge_after_ms:
+            try:
+                return await asyncio.wait_for(preview, timeout=1.0)
+            except Exception:
+                return await self.turn(request_kind="classification", **kwargs)
         if self.hedge_after_ms == 0:
             return await self.turn(request_kind="classification", **kwargs)
-        primary = asyncio.create_task(self.turn(request_kind="classification_primary", **kwargs))
+        primary = preview or asyncio.create_task(
+            self.turn(request_kind="classification_primary", **kwargs)
+        )
         tasks = [primary]
         try:
             done, _ = await asyncio.wait(tasks, timeout=self.hedge_after_ms / 1000)
             if done:
+                if preview is not None and primary.exception() is not None:
+                    return await self.turn(request_kind="classification", **kwargs)
                 return primary.result()
             logging.getLogger(__name__).info(
                 "Timing Luna slow request, starting one backup after %dms", self.hedge_after_ms
