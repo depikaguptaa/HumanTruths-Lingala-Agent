@@ -238,7 +238,8 @@ class LunaInterviewer:
                     "explicit request to stop or withdraw consent. Polite completion is A",
                 )
                 criteria[stage] = (
-                    "additional thought or normal completion including nothing more to add, "
+                    "additional thought, information need, desire for clearer explanations "
+                    "or normal completion including nothing more to add, "
                     "even when thanking the interviewer"
                 )
             choices["A"] = ("answer", next_line, criteria[stage])

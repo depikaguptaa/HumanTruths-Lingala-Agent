@@ -72,7 +72,7 @@ def test_scribe_service_uses_multilingual_turn_prediction(monkeypatch):
     assert service._settings.language is None
     assert service._settings.secondary_languages == ["fra"]
     assert service._commit_strategy == CommitStrategy.TURN_PREDICTION
-    assert service._settings.vad_silence_threshold_secs == 1.5
+    assert service._settings.vad_silence_threshold_secs == 0.65
     assert service._settings.end_of_turn_threshold == 0.9
     assert not service._include_language_detection
 
