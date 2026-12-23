@@ -35,4 +35,4 @@ The JSON measures time from detected speech end to first agent audio on the serv
 
 Python enforces consent, adult eligibility, interview order and withdrawal. Pipecat connects Gladia real-time speech recognition, GPT-6 Luna turn decisions and ElevenLabs speech output. Silero VAD detects speech onset. Calls write a structured JSON record and do not save audio.
 
-The caller in the verification harness is synthetic. Audio is generated again on each run, so transcript comparisons between runs are not controlled. Synthetic output has not been reviewed by a Lingala speaker, and the transcripts and extracted themes do not establish Lingala quality. Provider timeouts can leave a call incomplete.
+The caller in the verification harness is synthetic. Audio is generated again on each run, so transcript comparisons between runs are not controlled. Synthetic output has not been reviewed by a Lingala speaker, and the transcripts and extracted themes do not establish Lingala quality. Gladia startup and WebSocket sessions retry transient connection errors. A persistent provider outage can still leave a call incomplete.

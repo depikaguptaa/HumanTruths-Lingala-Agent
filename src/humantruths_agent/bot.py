@@ -985,7 +985,8 @@ class LiveRecognition(GladiaSTTService):
         self._final_ids: set[str] = set()
 
     async def _connect(self):
-        for attempt in range(2):
+        max_start_attempts = 3
+        for attempt in range(max_start_attempts):
             self._sdk_connected.clear()
             self._sdk_stopping = False
             self._sdk_terminal_code = None
@@ -999,19 +1000,29 @@ class LiveRecognition(GladiaSTTService):
                     and isinstance(self._sdk_connection_error, (TimeoutError, GladiaTimeout))
                 )
                 error = self._sdk_connection_error
-                if not attempt and getattr(error, "status", None) == 429:
+                if (
+                    attempt == 0
+                    and getattr(error, "status", None) == 429
+                    and attempt + 1 < max_start_attempts
+                ):
                     headers = getattr(error, "response_headers", None) or {}
-                    value = next((v for k, v in headers.items() if k.lower() == "retry-after"), "5")
-                    # A long or date-based cooldown exceeds our local startup budget.
-                    if not str(value).isdigit() or int(value) > 5:
+                    value = next((v for k, v in headers.items() if k.lower() == "retry-after"), "1")
+                    # Keep retry delays within the local setup budget.
+                    if not str(value).isdigit() or int(value) > 3:
                         raise
-                    logger.warning("Gladia rate limited, cooling down before one retry")
-                    await asyncio.sleep(max(1, int(value)))
+                    logger.warning("Gladia rate limited, retrying after %s seconds", value)
+                    await asyncio.sleep(max(0.3, int(value)))
                     continue
-                if attempt or not transient:
+                if attempt + 1 >= max_start_attempts or not transient:
                     raise
-                logger.warning("Gladia session creation timed out, retrying once")
-                await asyncio.sleep(0.3)
+                delay = 0.3 * (attempt + 1)
+                logger.warning(
+                    "Gladia session creation transient failure, retry %s/%s in %.1fs",
+                    attempt + 1,
+                    max_start_attempts - 1,
+                    delay,
+                )
+                await asyncio.sleep(delay)
 
     async def _start_sdk(self):
         endpoint = os.getenv("GLADIA_API_URL")
@@ -1304,7 +1315,7 @@ async def run_interview(transport):
     )
     task = PipelineTask(
         pipeline,
-        setup_timeout_secs=45,
+        setup_timeout_secs=60,
         idle_timeout_secs=60,
         params=PipelineParams(
             allow_interruptions=True,

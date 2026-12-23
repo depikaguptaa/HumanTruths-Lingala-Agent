@@ -1,6 +1,8 @@
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
+import pytest
 from pipecat.frames.frames import (
     StartFrame,
     TranscriptionFrame,
@@ -872,7 +874,7 @@ async def test_startup_retry_bounded(monkeypatch):
 
     from humantruths_agent.bot import LiveRecognition
 
-    for code, attempts in [(3008, 2), (1008, 1)]:
+    for code, attempts in [(3008, 3), (1008, 1)]:
         service = LiveRecognition(api_key="test", sample_rate=16000)
 
         async def fail(status=code, instance=service):
@@ -943,3 +945,30 @@ async def test_pause_does_not_reprompt_during_speech(tmp_path):
     c.speaking = True
     await c.on_quiet(0)
     assert not c.reminded
+
+
+@pytest.mark.asyncio
+async def test_gladia_retries_two_transient_startup_failures():
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition.__new__(LiveRecognition)
+    service._sdk_connected = asyncio.Event()
+    service._sdk_stopping = False
+    service._sdk_terminal_code = None
+    service._sdk_connection_error = None
+    service._disconnect = AsyncMock()
+    attempts = 0
+
+    async def start_sdk():
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            service._sdk_terminal_code = 1006
+            service._sdk_connection_error = TimeoutError()
+            raise RuntimeError("transient startup timeout")
+        service._sdk_connected.set()
+
+    service._start_sdk = start_sdk
+    await service._connect()
+    assert attempts == 3
+    assert service._disconnect.await_count == 0
