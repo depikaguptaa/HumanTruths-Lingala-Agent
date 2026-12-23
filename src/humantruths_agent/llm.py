@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from typing import Literal
 
@@ -11,6 +12,15 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 
 from .flow import Stage
+
+OPENAI_PRICING_URL = "https://platform.openai.com/pricing/"
+OPENAI_STANDARD_SHORT_CONTEXT_PRICE_PER_MILLION = {
+    "gpt-6-luna": {
+        "uncached_input_tokens": 0.10,
+        "cached_input_tokens": 0.01,
+        "output_tokens": 0.50,
+    },
+}
 
 
 class TurnDecision(BaseModel):
@@ -46,17 +56,23 @@ class Extraction(BaseModel):
 
 class LunaInterviewer:
     def __init__(self, api_key: str, model: str = "gpt-6-luna") -> None:
+        try:
+            self.hedge_after_ms = int(os.getenv("OPENAI_HEDGE_AFTER_MS", "1000"))
+        except ValueError as error:
+            raise ValueError("OPENAI_HEDGE_AFTER_MS must be an integer") from error
+        if not 0 <= self.hedge_after_ms <= 10_000:
+            raise ValueError("OPENAI_HEDGE_AFTER_MS must be between 0 and 10000")
         self.client = AsyncOpenAI(api_key=api_key, timeout=8.0, max_retries=1)
         self.model = model
         self.pending_usage = set()
         self.usage_records: list[dict[str, object]] = []
 
-    async def _collect_usage(self, stream):
+    async def _collect_usage(self, stream, request_kind: str):
         try:
             async with stream:
                 async for event in stream:
                     if event.type == "response.completed":
-                        self._record_usage(event.response)
+                        self._record_usage(event.response, request_kind)
                         return
         except Exception:
             import logging
@@ -71,7 +87,7 @@ class LunaInterviewer:
             )
             await asyncio.sleep(0)
 
-    def _record_usage(self, response: object) -> None:
+    def _record_usage(self, response: object, request_kind: str = "classification") -> None:
         usage = getattr(response, "usage", None)
         if usage is None:
             return
@@ -80,42 +96,32 @@ class LunaInterviewer:
         details = getattr(usage, "input_tokens_details", None)
         cached_tokens = int(getattr(details, "cached_tokens", 0) or 0)
         uncached_tokens = max(0, input_tokens - cached_tokens)
-        uncached_cost = (
-            uncached_tokens * (0.20 if self.model == "gpt-5.4-nano" else 0.10) / 1_000_000
-        )
-        cached_cost = cached_tokens * (0.02 if self.model == "gpt-5.4-nano" else 0.01) / 1_000_000
-        output_cost = output_tokens * (1.25 if self.model == "gpt-5.4-nano" else 0.50) / 1_000_000
-        self.usage_records.extend(
-            [
+        prices = OPENAI_STANDARD_SHORT_CONTEXT_PRICE_PER_MILLION.get(self.model)
+        for unit, quantity in (
+            ("uncached_input_tokens", uncached_tokens),
+            ("cached_input_tokens", cached_tokens),
+            ("output_tokens", output_tokens),
+        ):
+            rate = prices.get(unit) if prices else None
+            cost = round(quantity * rate / 1_000_000, 8) if rate is not None else None
+            self.usage_records.append(
                 {
                     "provider": "openai",
                     "model": self.model,
-                    "unit": "uncached_input_tokens",
-                    "quantity": uncached_tokens,
+                    "request_kind": request_kind,
+                    "unit": unit,
+                    "quantity": quantity,
                     "currency": "USD",
-                    "cost": round(uncached_cost, 8),
-                    "basis": "provider_reported_tokens_cost_estimate",
-                },
-                {
-                    "provider": "openai",
-                    "model": self.model,
-                    "unit": "cached_input_tokens",
-                    "quantity": cached_tokens,
-                    "currency": "USD",
-                    "cost": round(cached_cost, 8),
-                    "basis": "provider_reported_tokens_cost_estimate",
-                },
-                {
-                    "provider": "openai",
-                    "model": self.model,
-                    "unit": "output_tokens",
-                    "quantity": output_tokens,
-                    "currency": "USD",
-                    "cost": round(output_cost, 8),
-                    "basis": "provider_reported_tokens_cost_estimate",
-                },
-            ]
-        )
+                    "cost": cost,
+                    "rate_per_1m_tokens": rate,
+                    "basis": (
+                        "openai_standard_short_context_list_price_estimate"
+                        if rate is not None
+                        else "no_price_configured_for_model"
+                    ),
+                    "pricing_source": OPENAI_PRICING_URL,
+                }
+            )
 
     def drain_usage(self) -> list[dict[str, object]]:
         records, self.usage_records = self.usage_records, []
@@ -131,15 +137,21 @@ class LunaInterviewer:
     async def confirmed_turn(self, **kwargs):
         # Never race eligibility decisions, speculative transcripts or extraction.
         if kwargs["stage"] not in {Stage.OPENING, Stage.FOLLOW_UP, Stage.FINAL_QUESTION}:
-            return await self.turn(**kwargs)
-        primary = asyncio.create_task(self.turn(**kwargs))
+            return await self.turn(request_kind="classification", **kwargs)
+        if self.hedge_after_ms == 0:
+            return await self.turn(request_kind="classification", **kwargs)
+        primary = asyncio.create_task(self.turn(request_kind="classification_primary", **kwargs))
         tasks = [primary]
         try:
-            done, _ = await asyncio.wait(tasks, timeout=1.0)
+            done, _ = await asyncio.wait(tasks, timeout=self.hedge_after_ms / 1000)
             if done:
                 return primary.result()
-            logging.getLogger(__name__).info("Timing Luna slow request, one backup")
-            tasks.append(asyncio.create_task(self.turn(**kwargs)))
+            logging.getLogger(__name__).info(
+                "Timing Luna slow request, starting one backup after %dms", self.hedge_after_ms
+            )
+            tasks.append(
+                asyncio.create_task(self.turn(request_kind="classification_hedge", **kwargs))
+            )
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             winner = primary if primary in done else tasks[1]
             other = tasks[1] if winner is primary else primary
@@ -166,6 +178,7 @@ class LunaInterviewer:
         history: list[dict[str, str]],
         unclear_count: int,
         current_question_id: str | None = None,
+        request_kind: str = "classification",
     ) -> TurnDecision:
         # One short action per turn. Never use model text as a gate prompt.
         age = "Matɔndi. Ozali na mbula zomi na mwambe to koleka?"
@@ -315,11 +328,11 @@ class LunaInterviewer:
                     code = event.text.strip()
                     break
                 if event.type == "response.completed":
-                    self._record_usage(event.response)
+                    self._record_usage(event.response, request_kind)
                     return TurnDecision(intent="unclear", reply=clarify, early_answer=False)
         finally:
             if code:
-                task = asyncio.create_task(self._collect_usage(stream))
+                task = asyncio.create_task(self._collect_usage(stream, request_kind))
                 self.pending_usage.add(task)
                 task.add_done_callback(self.pending_usage.discard)
             else:
@@ -388,7 +401,7 @@ class LunaInterviewer:
             ],
             text_format=Extraction,
         )
-        self._record_usage(result)
+        self._record_usage(result, "extraction")
         extraction = result.output_parsed
         if extraction is None:
             raise ValueError("GPT-6 Luna did not return structured findings")

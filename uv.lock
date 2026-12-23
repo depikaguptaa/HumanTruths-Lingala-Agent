@@ -241,11 +241,11 @@ wheels = [
 
 [[package]]
 name = "certifi"
-version = "2025.8.3"
+version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/dc/67/960ebe6bf230a96cda2e0abcf73af550ec4f090005363542f0765df162e0/certifi-2025.8.3.tar.gz", hash = "sha256:e564105f78ded564e3ae7c923924435e1daa7463faeab5bb932bc53ffae63407", size = 162386, upload-time = "2025-08-03T03:07:47.08Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz", hash = "sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e", size = 128901, upload-time = "2026-11-20T23:37:49.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e5/48/1549795ba7742c948d2ad169c1c8cdbae65bc450d6cd753d124b17c8cd32/certifi-2025.8.3-py3-none-any.whl", hash = "sha256:f6c12493cfb1b06ba2ff328595af9350c65d6644968e5d3a2ffd78699af217a5", size = 161216, upload-time = "2025-08-03T03:07:45.777Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl", hash = "sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f", size = 127913, upload-time = "2026-11-20T23:37:48.117Z" },
 ]
 
 [[package]]
@@ -749,28 +749,19 @@ wheels = [
 
 [[package]]
 name = "gladiaio-sdk"
-version = "0.4.0"
+version = "2.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio" },
     { name = "certifi" },
     { name = "dataclasses-json" },
-    { name = "h11" },
-    { name = "httpcore" },
     { name = "httpx" },
-    { name = "idna" },
     { name = "marshmallow" },
-    { name = "mypy-extensions" },
-    { name = "packaging" },
     { name = "pyee" },
-    { name = "sniffio" },
-    { name = "typing-extensions" },
-    { name = "typing-inspect" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/45/03cf78c00bc9d23753e58e6e184617c5ba9eaf0efa39047fbd7294657449/gladiaio_sdk-0.4.0.tar.gz", hash = "sha256:885394c6fc681b1bb974f8b72a66103202d24dd62da338a37d5963ca0d36760c", size = 38362, upload-time = "2025-10-28T10:54:57.417Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/87/f8/56b1c6a00fb9907ec1f3a14fbd35d3ceaa1b3c67df3b797b789260f2bda3/gladiaio_sdk-2.2.1.tar.gz", hash = "sha256:5b559acb8b02a7208eddcf276d12fa37a2ff973ad016f57a1e60b0a028e24e33", size = 59374, upload-time = "2026-10-23T14:41:31.666Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/cb/24ef54835671949a367150162495e23c9bddfd4c8a2c0ed5f9e0fcedbb5b/gladiaio_sdk-0.4.0-py3-none-any.whl", hash = "sha256:b3fc3c9992e14ec531ee0cb32e3576fbfc6f8cead27c6ec63e3f36cfe2016137", size = 25084, upload-time = "2025-10-28T10:54:56.177Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/ed/edb00e26ff02b737424080115e25cacf5491110e39d2816e1f1bbb2555d8/gladiaio_sdk-2.2.1-py3-none-any.whl", hash = "sha256:9057ddf06505c1b5a7daaec79c1a7c194dd9b9d49a90c66f2e88f2f3e802d7f9", size = 55127, upload-time = "2026-10-23T14:41:30.441Z" },
 ]
 
 [[package]]
@@ -968,7 +959,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "gladiaio-sdk", specifier = ">=0.1,<1" },
+    { name = "gladiaio-sdk", specifier = ">=2.2.1,<3" },
     { name = "openai", specifier = ">=2.0,<3" },
     { name = "pipecat-ai", extras = ["runner", "webrtc", "gladia", "openai", "elevenlabs", "silero"], specifier = "==1.19.0" },
     { name = "pydantic", specifier = ">=2.7,<3" },
@@ -1220,14 +1211,14 @@ wheels = [
 
 [[package]]
 name = "marshmallow"
-version = "3.26.1"
+version = "3.26.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ab/5e/5e53d26b42ab75491cda89b871dab9e97c840bf12c63ec58a1919710cd06/marshmallow-3.26.1.tar.gz", hash = "sha256:e6d8affb6cb61d39d26402096dc0aee12d5a26d490a121f118d2e81dc0719dc6", size = 221825, upload-time = "2025-02-03T15:32:25.093Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/79/de6c16cc902f4fc372236926b0ce2ab7845268dcc30fb2fbb7f71b418631/marshmallow-3.26.2.tar.gz", hash = "sha256:bbe2adb5a03e6e3571b573f42527c6fe926e17467833660bebd11593ab8dfd57", size = 222095, upload-time = "2025-12-22T06:53:53.309Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/34/75/51952c7b2d3873b44a0028b1bd26a25078c18f92f256608e8d1dc61b39fd/marshmallow-3.26.1-py3-none-any.whl", hash = "sha256:3350409f20a70a7e4e11a27661187b77cdcaeb20abca41c1454fe33636bea09c", size = 50878, upload-time = "2025-02-03T15:32:22.295Z" },
+    { url = "https://files.pythonhosted.org/packages/be/2f/5108cb3ee4ba6501748c4908b908e55f42a5b66245b4cfe0c99326e1ef6e/marshmallow-3.26.2-py3-none-any.whl", hash = "sha256:013fa8a3c4c276c24d26d84ce934dc964e2aa794345a0f8c7e5a7191482c8a73", size = 50964, upload-time = "2025-12-22T06:53:51.801Z" },
 ]
 
 [[package]]

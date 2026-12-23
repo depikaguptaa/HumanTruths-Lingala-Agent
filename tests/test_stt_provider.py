@@ -2,7 +2,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from pipecat.services.elevenlabs.stt import CommitStrategy, ElevenLabsRealtimeSTTService
 
-from humantruths_agent.bot import MultilingualScribeLiveSTTService, build_stt_service
+from humantruths_agent.bot import (
+    MultilingualScribeLiveSTTService,
+    build_stt_service,
+    required_environment_variables,
+)
 from humantruths_agent.stt_config import append_scribe_live_options, estimate_stt_usage
 
 
@@ -67,6 +71,23 @@ def test_scribe_service_uses_multilingual_turn_prediction(monkeypatch):
     assert not service._include_language_detection
 
 
+def test_required_keys_follow_selected_stt_provider(monkeypatch):
+    monkeypatch.setenv("STT_PROVIDER", "elevenlabs")
+    assert required_environment_variables() == [
+        "OPENAI_API_KEY",
+        "ELEVENLABS_API_KEY",
+        "ELEVENLABS_VOICE_ID",
+    ]
+
+    monkeypatch.setenv("STT_PROVIDER", "gladia")
+    assert required_environment_variables() == [
+        "OPENAI_API_KEY",
+        "ELEVENLABS_API_KEY",
+        "ELEVENLABS_VOICE_ID",
+        "GLADIA_API_KEY",
+    ]
+
+
 def test_elevenlabs_stt_cost_includes_keyterm_rate(monkeypatch):
     monkeypatch.setenv("STT_PROVIDER", "elevenlabs")
     monkeypatch.setenv("ELEVENLABS_STT_KEYTERMS", "mangwele")
@@ -78,5 +99,31 @@ def test_elevenlabs_stt_cost_includes_keyterm_rate(monkeypatch):
         "quantity": 60,
         "currency": "USD",
         "cost": 0.0045,
-        "basis": "estimated_from_published_rate",
+        "rate_per_hour": 0.27,
+        "basis": "public_list_price_estimate",
+        "pricing_source": "https://elevenlabs.io/pricing/api",
     }
+
+
+def test_unknown_stt_model_is_reported_as_unpriced(monkeypatch):
+    monkeypatch.setenv("STT_PROVIDER", "gladia")
+    monkeypatch.setenv("GLADIA_MODEL", "future-model")
+
+    usage = estimate_stt_usage(60)
+
+    assert usage["cost"] is None
+    assert usage["rate_per_hour"] is None
+    assert usage["basis"] == "no_price_configured_for_model"
+
+
+def test_gladia_turn_silence_waits_through_brief_thinking_pause(monkeypatch):
+    from humantruths_agent.bot import TURN_SILENCE_SECONDS, build_stt_service, interview_vad
+
+    monkeypatch.setenv("STT_PROVIDER", "gladia")
+    monkeypatch.setenv("GLADIA_API_KEY", "test")
+
+    service = build_stt_service()
+
+    assert TURN_SILENCE_SECONDS == 0.5
+    assert interview_vad()._params.stop_secs == 0.5
+    assert service._settings.endpointing == 0.5

@@ -9,6 +9,8 @@ DEFAULT_ELEVENLABS_KEYTERMS = (
     "mangwele,mangwɛlɛ,monganga,lopitalo,bokono,lisalisi,mituna,"
     "vaccin,vaccins,effets secondaires,médecin"
 )
+ELEVENLABS_PRICING_URL = "https://elevenlabs.io/pricing/api"
+GLADIA_PRICING_URL = "https://www.gladia.io/pricing"
 
 
 def configured_stt_provider() -> str:
@@ -47,9 +49,7 @@ def append_scribe_live_options(uri: str) -> str:
         except ValueError as error:
             raise ValueError("ELEVENLABS_STT_END_OF_TURN_SILENCE_MS must be an integer") from error
         if not 100 <= silence_ms <= 2500:
-            raise ValueError(
-                "ELEVENLABS_STT_END_OF_TURN_SILENCE_MS must be between 100 and 2500"
-            )
+            raise ValueError("ELEVENLABS_STT_END_OF_TURN_SILENCE_MS must be between 100 and 2500")
         query.append(("end_of_turn_silence_ms", str(silence_ms)))
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
@@ -61,11 +61,16 @@ def stt_identity() -> tuple[str, str]:
 def estimate_stt_usage(session_seconds: float) -> dict[str, object]:
     provider, model = stt_identity()
     if provider == "elevenlabs":
-        hourly_rate = 0.22 + (0.05 if elevenlabs_keyterms() else 0.0)
+        base_rate = {"scribe_v3_live": 0.22, "scribe_v2_realtime": 0.22}.get(model)
+        hourly_rate = (
+            base_rate + (0.05 if elevenlabs_keyterms() else 0.0) if base_rate is not None else None
+        )
         currency = "USD"
+        pricing_source = ELEVENLABS_PRICING_URL
     else:
-        hourly_rate = 0.43
+        hourly_rate = {"solaria-1": 0.43, "solaria-3": 0.35}.get(model)
         currency = "EUR"
+        pricing_source = GLADIA_PRICING_URL
     seconds = max(0.0, session_seconds)
     return {
         "provider": provider,
@@ -73,6 +78,12 @@ def estimate_stt_usage(session_seconds: float) -> dict[str, object]:
         "unit": "session_seconds",
         "quantity": round(seconds, 3),
         "currency": currency,
-        "cost": round(seconds * hourly_rate / 3600, 6),
-        "basis": "estimated_from_published_rate",
+        "cost": round(seconds * hourly_rate / 3600, 6) if hourly_rate is not None else None,
+        "rate_per_hour": hourly_rate,
+        "basis": (
+            "public_list_price_estimate"
+            if hourly_rate is not None
+            else "no_price_configured_for_model"
+        ),
+        "pricing_source": pricing_source,
     }

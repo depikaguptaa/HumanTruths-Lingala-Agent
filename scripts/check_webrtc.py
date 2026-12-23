@@ -78,9 +78,10 @@ class CallerTrack(MediaStreamTrack):
 class OutputMeter:
     """Detect outgoing speech from live WebRTC frames without storing audio."""
 
-    def __init__(self):
+    def __init__(self, *, explicit_end=False):
         self.starts = asyncio.Queue()
         self.segments = asyncio.Queue()
+        self.explicit_end = explicit_end
         self.sequence = 0
         self.ends = []
 
@@ -118,15 +119,20 @@ class OutputMeter:
             self.silence_frames = 0
         elif self.in_speech:
             self.silence_frames += 1
-            if self.silence_frames >= 45:
-                self.ends.append(self.last_voice)
-                elapsed = now - self.segment_start
-                voiced = self.segment_voiced_frames * 0.02
-                await self.segments.put((self.sequence, elapsed, voiced))
-                self.in_speech = False
-                self.segment_start = None
-                self.segment_voiced_frames = 0
-                self.silence_frames = 0
+            if not self.explicit_end and self.silence_frames >= 45:
+                await self.end_segment(now)
+
+    async def end_segment(self, ended_at=None):
+        if not self.in_speech:
+            return
+        self.ends.append(self.last_voice)
+        elapsed = (ended_at or time.monotonic()) - self.segment_start
+        voiced = self.segment_voiced_frames * 0.02
+        await self.segments.put((self.sequence, elapsed, voiced))
+        self.in_speech = False
+        self.segment_start = None
+        self.segment_voiced_frames = 0
+        self.silence_frames = 0
 
     async def next_segment(self, label, timeout=18):
         seq, elapsed, voiced = await asyncio.wait_for(self.segments.get(), timeout)
@@ -327,7 +333,7 @@ def pcm_resampler():
 
 
 async def local_call(case, clips, folder, before):
-    from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame
+    from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame, TTSStoppedFrame
     from pipecat.transports.base_input import BaseInputTransport
     from pipecat.transports.base_output import BaseOutputTransport
     from pipecat.transports.base_transport import BaseTransport, TransportParams
@@ -335,7 +341,7 @@ async def local_call(case, clips, folder, before):
     from humantruths_agent.bot import run_interview
 
     caller = CallerTrack()
-    meter = OutputMeter()
+    meter = OutputMeter(explicit_end=True)
     params = TransportParams(audio_in_enabled=True, audio_out_enabled=True, audio_out_10ms_chunks=2)
     ready = asyncio.Event()
 
@@ -351,6 +357,9 @@ async def local_call(case, clips, folder, before):
             await self.set_transport_ready(frame)
 
         async def write_frame(self, frame):
+            if isinstance(frame, TTSStoppedFrame):
+                await meter.end_segment()
+                return True
             if not isinstance(frame, OutputAudioRawFrame):
                 return False
             await meter.observe(np.frombuffer(frame.audio, dtype="<i2").astype(np.float32))

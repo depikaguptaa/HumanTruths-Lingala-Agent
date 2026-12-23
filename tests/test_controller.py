@@ -76,6 +76,35 @@ class ScriptedLuna:
         return []
 
 
+def test_tts_cost_uses_model_specific_public_list_price(tmp_path, monkeypatch):
+    from humantruths_agent.bot import InterviewController
+
+    monkeypatch.setenv("STT_PROVIDER", "gladia")
+    monkeypatch.setenv("GLADIA_MODEL", "solaria-1")
+    monkeypatch.setenv("ELEVENLABS_MODEL", "eleven_v4_turbo")
+    controller = InterviewController(ScriptedLuna([]), tmp_path)
+    controller.tts_submitted_characters = 1000
+
+    estimates = controller.usage_estimates()
+    tts = next(item for item in estimates if item["provider"] == "elevenlabs")
+
+    assert tts["cost"] == 0.04
+    assert tts["rate_per_1000_characters"] == 0.04
+    assert tts["basis"] == "public_list_price_estimate"
+    assert tts["pricing_source"] == "https://elevenlabs.io/pricing/api"
+
+
+def test_unknown_tts_model_is_not_reported_as_zero_cost(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELEVENLABS_MODEL", "unlisted-model")
+    controller = InterviewController(ScriptedLuna([]), tmp_path)
+
+    tts = next(item for item in controller.usage_estimates() if item["provider"] == "elevenlabs")
+
+    assert tts["cost"] is None
+    assert tts["rate_per_1000_characters"] is None
+    assert tts["basis"] == "no_price_configured_for_model"
+
+
 async def test_consent_input_before_disclosure_delivery_is_not_sent_to_luna(tmp_path) -> None:
     controller = InterviewController(UncalledLuna(), tmp_path)
     frame = TranscriptionFrame(
@@ -554,11 +583,10 @@ async def test_gladia_sdk_settings_keep_language_and_reconnect_codes():
     from types import SimpleNamespace
 
     from gladiaio_sdk import GladiaClient, LiveV2InitRequest
-    from gladiaio_sdk.client_options import WebSocketRetryOptions
     from pipecat.services.gladia.config import LanguageConfig
     from pipecat.services.gladia.stt import GladiaSTTService
 
-    from humantruths_agent.bot import LiveRecognition
+    from humantruths_agent.bot import LiveRecognition, gladia_websocket_retry_options
 
     service = LiveRecognition(
         api_key="test-key",
@@ -577,19 +605,73 @@ async def test_gladia_sdk_settings_keep_language_and_reconnect_codes():
     assert request.language_config.languages == ["ln", "fr"]
     assert request.language_config.code_switching is True
     assert request.endpointing == 0.2
+    retry_options = gladia_websocket_retry_options()
     client = GladiaClient(
         api_key="test-key",
         api_url="https://eu.api.gladia.io",
         region=None,
-        ws_retry=WebSocketRetryOptions(close_codes=[1006, 1012]),
+        ws_retry=retry_options,
     )
     assert client.options.ws_retry.close_codes == [1006, 1012]
+    assert client.options.ws_retry.max_attempts_per_connection == 5
+    assert client.options.ws_retry.max_connections == 0
 
     sent = []
     service._sdk_session = SimpleNamespace(send_audio=sent.append)
     async for _ in service.run_stt(b"audio"):
         pass
     assert sent == [b"audio"]
+
+
+async def test_gladia_finalize_waits_for_reconnected_socket(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test", sample_rate=16000)
+    socket = Mock()
+    service._sdk_session = SimpleNamespace(status="connecting", _ws=socket)
+    service._on_sdk_connecting(SimpleNamespace(attempt=2))
+    await service._send_finalize()
+    socket.send.assert_not_called()
+    assert service._pending_finalize
+
+    service._sdk_session.status = "connected"
+    service._on_sdk_connected(SimpleNamespace(attempt=2))
+    await asyncio.sleep(0)
+    socket.send.assert_called_once_with('{"type":"finalize"}')
+    assert not service._pending_finalize
+
+
+async def test_gladia_keepalive_uses_control_message_not_silence():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test-key", sample_rate=16000)
+    socket = SimpleNamespace(_ws=object(), send=Mock())
+    service._sdk_session = SimpleNamespace(status="connected", _ws=socket)
+
+    await service._send_keepalive(bytes(320))
+
+    socket.send.assert_called_once_with('{"type":"keep_alive"}')
+
+
+async def test_gladia_keepalive_skips_during_reconnect():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test-key", sample_rate=16000)
+    socket = SimpleNamespace(_ws=None, send=Mock())
+    service._sdk_session = SimpleNamespace(status="connecting", _ws=socket)
+
+    await service._send_keepalive(bytes(320))
+
+    socket.send.assert_not_called()
 
 
 async def test_incomplete_thought_resumes_after_900ms(tmp_path, monkeypatch):
@@ -732,7 +814,7 @@ async def test_sdk_reconnect_keeps_buffered_chunk_without_resend():
         await anext(stt.run_stt(b"next"))
 
 
-async def test_gladia_timeout_retries_same_url_once(monkeypatch):
+async def test_gladia_timeout_retries_to_configured_attempt_limit(monkeypatch):
     from unittest.mock import AsyncMock
 
     from gladiaio_sdk.client_options import WebSocketRetryOptions
@@ -746,9 +828,13 @@ async def test_gladia_timeout_retries_same_url_once(monkeypatch):
     closed = []
     socket.onclose = closed.append
     await socket._task
-    assert connect.await_count == 2
-    assert connect.await_args_list[0] == connect.await_args_list[1]
-    assert [event["code"] for event in closed] == [3008]
+    assert connect.await_count == 5
+    assert all(
+        attempt.args == connect.await_args_list[0].args
+        and attempt.kwargs == connect.await_args_list[0].kwargs
+        for attempt in connect.await_args_list
+    )
+    assert [event["code"] for event in closed] == [1006]
 
 
 async def test_gladia_recovers_after_one_handshake_timeout(monkeypatch):
@@ -796,6 +882,7 @@ async def test_gladia_startup_timeout_reset(monkeypatch):
 
     mock = AsyncMock(side_effect=start)
     monkeypatch.setattr(service, "_start_sdk", mock)
+    monkeypatch.setattr(service, "_create_keepalive_task", lambda: None)
     await service._connect()
     assert mock.await_count == 2
 
@@ -1005,6 +1092,7 @@ async def test_gladia_retries_two_transient_startup_failures(code):
         service._sdk_connected.set()
 
     service._start_sdk = start_sdk
+    service._create_keepalive_task = lambda: None
     await service._connect()
     assert attempts == 3
     assert service._disconnect.await_count == 0

@@ -16,7 +16,7 @@ def test_pre_eligibility_record_has_no_transcript(tmp_path) -> None:
             "quantity": 42,
             "currency": "USD",
             "cost": 0.00168,
-            "basis": "estimated_from_published_rate",
+            "basis": "public_list_price_estimate",
         }
     )
     path = record.finish("declined", consent=False, adult_confirmed=False)

@@ -119,6 +119,32 @@ def test_usage_reports_cached_and_uncached_tokens_separately() -> None:
         "output_tokens",
     ]
     assert [record["quantity"] for record in interviewer.usage_records] == [100, 20, 20]
+    assert [record["cost"] for record in interviewer.usage_records] == [0.00001, 0.0000002, 0.00001]
+    assert {record["request_kind"] for record in interviewer.usage_records} == {"classification"}
+    assert all(
+        record["basis"] == "openai_standard_short_context_list_price_estimate"
+        for record in interviewer.usage_records
+    )
+
+
+@pytest.mark.asyncio
+async def test_unknown_openai_model_is_reported_as_unpriced() -> None:
+    interviewer = LunaInterviewer(api_key="test", model="unlisted-model")
+    response = SimpleNamespace(
+        usage=SimpleNamespace(
+            input_tokens=12,
+            output_tokens=3,
+            input_tokens_details=SimpleNamespace(cached_tokens=2),
+        )
+    )
+
+    interviewer._record_usage(response)
+
+    assert all(record["cost"] is None for record in interviewer.usage_records)
+    assert all(
+        record["basis"] == "no_price_configured_for_model" for record in interviewer.usage_records
+    )
+    await interviewer.client.close()
 
 
 @pytest.mark.asyncio
@@ -126,6 +152,7 @@ async def test_backup_only_for_slow_confirmed_open_turn(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock
 
+    monkeypatch.setenv("OPENAI_HEDGE_AFTER_MS", "1000")
     interviewer = LunaInterviewer(api_key="test")
     release = asyncio.Event()
 
@@ -146,6 +173,24 @@ async def test_backup_only_for_slow_confirmed_open_turn(monkeypatch):
         for stage in (Stage.CONSENT, Stage.AGE, Stage.FOLLOW_UP):
             assert await interviewer.confirmed_turn(stage=stage) == "first"
         assert classify_mock.await_count == 5
+    finally:
+        await interviewer.client.close()
+
+
+@pytest.mark.asyncio
+async def test_hedging_can_be_disabled_for_cost_first_runs(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setenv("OPENAI_HEDGE_AFTER_MS", "0")
+    interviewer = LunaInterviewer(api_key="test")
+    classify = AsyncMock(return_value="single")
+    monkeypatch.setattr(interviewer, "turn", classify)
+    try:
+        assert await interviewer.confirmed_turn(stage=Stage.OPENING) == "single"
+        classify.assert_awaited_once_with(
+            stage=Stage.OPENING,
+            request_kind="classification",
+        )
     finally:
         await interviewer.client.close()
 
@@ -216,15 +261,30 @@ def test_clarification_evidence(status, ids, expected):
 def test_extraction_keeps_grounded_theme_when_followup_turn_is_not_cited() -> None:
     question = "vaccine_perceptions"
     turns = [
-        {"turn_id": "first", "question_id": question, "speaker": "participant",
-         "text": "Nakanisi mangwele ebatelaka bana."},
-        {"turn_id": "followup", "question_id": question, "speaker": "participant",
-         "text": "Nakanisi ete ezali na ntina."},
+        {
+            "turn_id": "first",
+            "question_id": question,
+            "speaker": "participant",
+            "text": "Nakanisi mangwele ebatelaka bana.",
+        },
+        {
+            "turn_id": "followup",
+            "question_id": question,
+            "speaker": "participant",
+            "text": "Nakanisi ete ezali na ntina.",
+        },
     ]
-    extraction = Extraction(findings=[Finding(
-        question_id=question, status="answered", answer="invented",
-        themes=["Protects children"], evidence_turn_ids=["first"],
-    )])
+    extraction = Extraction(
+        findings=[
+            Finding(
+                question_id=question,
+                status="answered",
+                answer="invented",
+                themes=["Protects children"],
+                evidence_turn_ids=["first"],
+            )
+        ]
+    )
 
     normalized = LunaInterviewer._normalize_extraction(
         extraction, turns, {question: "Nakanisi mangwele ebatelaka bana."}, {question: "answered"}

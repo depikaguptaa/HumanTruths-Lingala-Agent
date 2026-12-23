@@ -31,10 +31,12 @@ For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 
+Cost fields are estimates at public list prices, not the plan-credit amount charged to your account. A slow classification can trigger one backup request after `OPENAI_HEDGE_AFTER_MS`, which may increase model cost.
+
 For a Lingala-only caller, run `docker compose exec -T -e GLADIA_LINGALA_ONLY=1 agent python -u - --execute --pcm lingala < scripts/check_webrtc.py`. This local audio check disables French recognition and uses the interview stage to repeat unclear gate answers. Use the default WebRTC check for code-switching and interruption.
 
 ## Design and limitations
 
 Python enforces consent, adult eligibility, interview order and withdrawal. Pipecat connects the selected real-time STT provider, GPT-6 Luna turn decisions and ElevenLabs speech output. Silero VAD detects speech onset. Calls write a structured JSON record and do not save audio.
 
-The caller in the verification harness is synthetic. Audio is generated again on each run, so transcript comparisons between runs are not controlled. Synthetic output has not been reviewed by a Lingala speaker, and the transcripts and extracted themes do not establish Lingala quality. Gladia retries transient session failures. ElevenLabs reconnects after WebSocket drops, but audio sent while disconnected is dropped. A persistent provider outage can still leave a call incomplete.
+The caller in the verification harness is synthetic. Audio is generated again on each run, so transcript comparisons between runs are not controlled. Synthetic output has not been reviewed by a Lingala speaker, and the transcripts and extracted themes do not establish Lingala quality. Gladia's SDK reconnects the live session after transient WebSocket drops and resends unacknowledged audio. A persistent provider outage can still leave a call incomplete.

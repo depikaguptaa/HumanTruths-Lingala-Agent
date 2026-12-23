@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from gladiaio_sdk import GladiaClient, LiveV2InitRequest
 from gladiaio_sdk.client_options import WebSocketRetryOptions
 from gladiaio_sdk.network.http_client import TimeoutError as GladiaTimeout
-from gladiaio_sdk.network.websocket_client import AsyncWebSocketSession
+from gladiaio_sdk.network.websocket_client import WS_STATES, AsyncWebSocketSession
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import (
@@ -65,6 +65,27 @@ from .stt_config import (
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("humantruths")
+TURN_SILENCE_SECONDS = 0.5
+
+ELEVENLABS_PRICING_URL = "https://elevenlabs.io/pricing/api"
+ELEVENLABS_TTS_PRICE_PER_1000_CHARACTERS = {"eleven_v4_turbo": 0.04}
+
+
+def required_environment_variables() -> list[str]:
+    """Return credentials required by the active STT provider and the shared voice stack."""
+    required = ["OPENAI_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"]
+    if configured_stt_provider() == "gladia":
+        required.append("GLADIA_API_KEY")
+    return required
+
+
+def gladia_websocket_retry_options() -> WebSocketRetryOptions:
+    """Let the Gladia SDK resume the same live session after each transient drop."""
+    return WebSocketRetryOptions(
+        max_attempts_per_connection=5,
+        max_connections=0,
+        close_codes=[1006, 1012],
+    )
 
 
 @dataclass
@@ -787,15 +808,25 @@ class InterviewController(FrameProcessor):
     def usage_estimates(self, *, extra_tts_characters: int = 0) -> list[dict[str, Any]]:
         usage = list(self.luna.drain_usage())
         tts_characters = self.tts_submitted_characters + extra_tts_characters
+        tts_model = os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo")
+        tts_rate = ELEVENLABS_TTS_PRICE_PER_1000_CHARACTERS.get(tts_model)
         usage.append(
             {
                 "provider": "elevenlabs",
-                "model": os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
+                "model": tts_model,
                 "unit": "characters_submitted",
                 "quantity": tts_characters,
                 "currency": "USD",
-                "cost": round(tts_characters * 0.04 / 1000, 6),
-                "basis": "estimated_from_published_rate",
+                "cost": round(tts_characters * tts_rate / 1000, 6)
+                if tts_rate is not None
+                else None,
+                "rate_per_1000_characters": tts_rate,
+                "basis": (
+                    "public_list_price_estimate"
+                    if tts_rate is not None
+                    else "no_price_configured_for_model"
+                ),
+                "pricing_source": ELEVENLABS_PRICING_URL,
             }
         )
         audio_seconds = max(0.0, time.monotonic() - self.session_started)
@@ -924,19 +955,35 @@ class LatencyTap(FrameProcessor):
 
 
 class _RetrySocket(AsyncWebSocketSession):  # type: ignore[misc]
-    """SDK 0.4 treats a handshake timeout as terminal before checking close codes."""
+    """Retry timed-out handshakes within the SDK's configured attempt budget."""
+
+    def send(self, data):
+        """Consume async send failures after a socket drop; the SDK replays audio on reconnect."""
+        if self.ready_state != WS_STATES.OPEN:
+            raise RuntimeError("WebSocket is not open")
+        socket = self._ws
+        if socket is None:
+            raise RuntimeError("readyState is open but ws is not initialized")
+
+        async def write():
+            try:
+                await socket.send(data)
+            except Exception as error:
+                logger.debug("Gladia send ended with socket (%s)", type(error).__name__)
+
+        asyncio.create_task(write())
 
     def _handle_error(self, err):
         logger.warning(
             "Gladia handshake attempt %s failed (%s)", self._connection_attempt, type(err).__name__
         )
-        if isinstance(err, TimeoutError) and self._connection_attempt == 1:
-            # Keep the same socket session, URL and SDK acknowledgment buffer.
+        if isinstance(err, TimeoutError):
+            # Let the SDK retry, preserving this session URL and its acknowledgment buffer.
             err = ConnectionError("Transient Gladia handshake timeout")
         return super()._handle_error(err)
 
     def _emit_open(self):
-        # SDK 0.4 predates finalize acknowledgments. Forward all other events.
+        # Capture finalize acknowledgements for timing and forward other events.
         if self.onmessage and not getattr(self, "_ack_filter", False):
             original = self.onmessage
 
@@ -962,7 +1009,11 @@ class _RetrySocket(AsyncWebSocketSession):  # type: ignore[misc]
 
             async def monitor():
                 await socket.wait_closed()
-                logger.info("Gladia socket closed code=%s", socket.close_code)
+                logger.info(
+                    "Gladia socket closed code=%s reason=%s",
+                    socket.close_code,
+                    socket.close_reason,
+                )
 
             self._monitor = asyncio.create_task(monitor())
 
@@ -1001,6 +1052,7 @@ class LiveRecognition(GladiaSTTService):
         self._sdk_connection_error: Exception | None = None
         self._sdk_stopping = False
         self._sdk_terminal_code = None
+        self._pending_finalize = False
         self._final_ids: set[str] = set()
 
     async def _connect(self):
@@ -1012,6 +1064,7 @@ class LiveRecognition(GladiaSTTService):
             self._sdk_connection_error = None
             try:
                 await self._start_sdk()
+                self._create_keepalive_task()
                 return
             except RuntimeError:
                 transient = self._sdk_terminal_code == 3008 or (
@@ -1053,11 +1106,7 @@ class LiveRecognition(GladiaSTTService):
             api_key=self._sdk_api_key,
             api_url=endpoint,
             region=None,
-            ws_retry=WebSocketRetryOptions(
-                max_attempts_per_connection=5,
-                max_connections=6,
-                close_codes=[1006, 1012],
-            ),
+            ws_retry=gladia_websocket_retry_options(),
             http_timeout=8,
             ws_timeout=4,
         ).live_v2_async()
@@ -1104,33 +1153,73 @@ class LiveRecognition(GladiaSTTService):
             }
         request = LiveV2InitRequest.from_dict(settings)
         self._sdk_session = sdk.start_session(request)
+        # The SDK has a sibling background task that awaits the same init request.
+        # Consume its mirrored exception so a handled timeout cannot become an
+        # unhandled-task warning after get_session_id() has already surfaced it.
+        start_task = getattr(self._sdk_session, "_start_session_task", None)
+        if start_task is not None:
+            start_task.add_done_callback(self._consume_sdk_start_task)
         self._sdk_session.on("connecting", self._on_sdk_connecting)
         self._sdk_session.on("connected", self._on_sdk_connected)
         self._sdk_session.on("message", self._on_sdk_message)
         self._sdk_session.on("error", self._on_sdk_error)
         self._sdk_session.on("ended", self._on_sdk_ended)
         try:
+            # The SDK starts HTTP initialization in a background task. Awaiting the
+            # session ID retrieves startup failures instead of leaving task exceptions
+            # unobserved while the pipeline waits for the WebSocket.
+            await self._sdk_session.get_session_id()
             await asyncio.wait_for(self._sdk_connected.wait(), timeout=16)
             if self._sdk_terminal_code is not None:
                 raise RuntimeError(f"Gladia startup failed ({self._sdk_terminal_code})")
-        except (asyncio.CancelledError, RuntimeError, TimeoutError) as exc:
+        except asyncio.CancelledError:
             await self._disconnect()
-            if not isinstance(exc, TimeoutError):
-                raise
+            raise
+        except Exception as exc:
             if self._sdk_connection_error is None:
-                self._sdk_terminal_code = 1006
                 self._sdk_connection_error = exc
-            if self._sdk_connection_error:
-                raise RuntimeError("Gladia SDK could not connect") from self._sdk_connection_error
-            raise RuntimeError("Gladia SDK connection timed out") from exc
+            if self._sdk_terminal_code is None:
+                status = getattr(exc, "status", None)
+                self._sdk_terminal_code = (
+                    4429
+                    if status == 429
+                    else 1006
+                    if isinstance(exc, (TimeoutError, GladiaTimeout))
+                    else 1008
+                )
+            await self._disconnect()
+            raise RuntimeError("Gladia SDK could not connect") from self._sdk_connection_error
         await self._call_event_handler("on_connected")
 
+    def _is_keepalive_ready(self) -> bool:
+        return self._sdk_session is not None and self._sdk_session.status == "connected"
+
+    @staticmethod
+    def _consume_sdk_start_task(task):
+        if task.cancelled():
+            return
+        try:
+            error = task.exception()
+        except asyncio.CancelledError:
+            return
+        if error is not None:
+            logger.debug("Gladia SDK startup task ended (%s)", type(error).__name__)
+
     def _on_sdk_connecting(self, event):
+        self._sdk_connected.clear()
         logger.info("Gladia SDK websocket connection attempt %s", event.attempt)
 
     def _on_sdk_connected(self, event):
         logger.info("Gladia SDK websocket connected on attempt %s", event.attempt)
         self._sdk_connected.set()
+        if self._pending_finalize and not self._sdk_stopping:
+            asyncio.create_task(self._flush_pending_finalize())
+
+    async def _flush_pending_finalize(self):
+        if not self._pending_finalize or self._sdk_stopping:
+            return
+        self._pending_finalize = False
+        await self._send_finalize()
 
     def _on_sdk_error(self, error: Exception):
         self._sdk_connection_error = error
@@ -1202,28 +1291,42 @@ class LiveRecognition(GladiaSTTService):
         if os.getenv("GLADIA_FINALIZE", "1") != "1" or self._sdk_stopping:
             return
         session = self._sdk_session
+        if session is None:
+            return
+        socket = session._ws
+        if session.status != "connected" or socket is None or socket._ws is None:
+            self._pending_finalize = True
+            logger.info("Gladia finalize queued until socket reconnects")
+            return
+        # The SDK replays unacknowledged audio before emitting connected. Sending
+        # finalize from that event preserves the end-of-turn boundary after a drop.
+        try:
+            socket.send('{"type":"finalize"}')
+            self._pending_finalize = False
+            logger.info("Timing finalize_sent %.3f", time.monotonic())
+        except RuntimeError:
+            self._pending_finalize = True
+            logger.info("Gladia finalize queued until socket reconnects")
+
+    async def _send_keepalive(self, _silence: bytes):
+        session = self._sdk_session
         if session is None or session.status != "connected":
             return
         socket = session._ws
         if socket and socket._ws:
-            # Let the SDK schedule preceding audio writes first. Never replay a
-            # boundary on a replacement connection or commit an interim result.
             try:
-                socket.send('{"type":"finalize"}')
-                logger.info("Timing finalize_sent %.3f", time.monotonic())
+                socket.send('{"type":"keep_alive"}')
             except RuntimeError:
-                logger.warning("Finalize skipped during reconnect")
-
-    async def _send_keepalive(self, silence: bytes):
-        if self._sdk_session is not None:
-            self._sdk_session.send_audio(silence)
+                logger.warning("Gladia keepalive skipped during reconnect")
 
     async def _send_stop_recording(self):
         if self._sdk_session is not None:
             self._sdk_session.stop_recording()
 
     async def _disconnect(self):
+        await self._cancel_keepalive_task()
         self._sdk_stopping = True
+        self._pending_finalize = False
         if self._sdk_session is not None:
             self._sdk_session.end_session()
             self._sdk_session = None
@@ -1255,7 +1358,7 @@ async def bot(runner_args: RunnerArguments) -> None:
     load_dotenv()
     if not isinstance(runner_args, SmallWebRTCRunnerArguments):
         raise RuntimeError("This assignment supports local SmallWebRTC only.")
-    required = ["OPENAI_API_KEY", "GLADIA_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"]
+    required = required_environment_variables()
     missing = [name for name in required if not os.getenv(name)]
     if missing:
         raise RuntimeError(f"Missing .env values: {', '.join(missing)}")
@@ -1277,7 +1380,9 @@ async def bot(runner_args: RunnerArguments) -> None:
         params=TransportParams(
             audio_in_filter=EchoGuard(playback),
             audio_out_filter=playback,
-            audio_in_enabled=True, audio_out_enabled=True, audio_out_10ms_chunks=1
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            audio_out_10ms_chunks=1,
         ),
     )
     await run_interview(transport)
@@ -1285,7 +1390,12 @@ async def bot(runner_args: RunnerArguments) -> None:
 
 def interview_vad():
     return SileroVADAnalyzer(
-        params=VADParams(start_secs=0.032, stop_secs=0.128, min_volume=0.38, confidence=0.65)
+        params=VADParams(
+            start_secs=0.032,
+            stop_secs=TURN_SILENCE_SECONDS,
+            min_volume=0.38,
+            confidence=0.65,
+        )
     )
 
 
@@ -1322,7 +1432,7 @@ def build_stt_service():
             model=configured_stt_model(),
             language_config=recognition_languages(),
             enable_vad=False,
-            endpointing=0.12,
+            endpointing=TURN_SILENCE_SECONDS,
         ),
     )
 
