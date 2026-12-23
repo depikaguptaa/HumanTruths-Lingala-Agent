@@ -360,7 +360,7 @@ class InterviewController(FrameProcessor):
     async def _start_consent(self) -> None:
         try:
             if self.media_ready is not None:
-                await asyncio.wait_for(self.media_ready.wait(), timeout=35)
+                await asyncio.wait_for(self.media_ready.wait(), timeout=55)
             prompt = await self.luna.opening()
             started = time.monotonic()
             self.pending_gate_turns.append(
@@ -415,18 +415,24 @@ class InterviewController(FrameProcessor):
                 self.cancel_preview()
             classify = getattr(self.luna, "confirmed_turn", self.luna.turn)
             logger.info("Timing preview_reused=%s", preview is not None)
-            decision = await asyncio.wait_for(
-                preview
-                or classify(
-                    stage=stage_before,
-                    transcript=transcript,
-                    instruction=instruction,
-                    history=previous_history,
-                    unclear_count=self.unclear_count,
-                    current_question_id=self.question_id,
-                ),
-                timeout=18.0,
-            )
+            # A preview can fail after the final arrives. Recover within the same
+            # deadline, without racing two eligibility decisions.
+            async with asyncio.timeout(18):
+                decision = None
+                if preview is not None:
+                    try:
+                        decision = await asyncio.wait_for(preview, timeout=1.0)
+                    except Exception:
+                        logger.warning("Preview failed, classifying final transcript")
+                if decision is None:
+                    decision = await classify(
+                        stage=stage_before,
+                        transcript=transcript,
+                        instruction=instruction,
+                        history=previous_history,
+                        unclear_count=self.unclear_count,
+                        current_question_id=self.question_id,
+                    )
             llm_ms = round((time.monotonic() - llm_started) * 1000)
             if task_id != self.current_task_id:
                 return
@@ -1040,7 +1046,7 @@ class LiveRecognition(GladiaSTTService):
                 max_connections=6,
                 close_codes=[1006, 1012],
             ),
-            http_timeout=5,
+            http_timeout=8,
             ws_timeout=4,
         ).live_v2_async()
         # Scope the transport override to this call. Never patch other providers.

@@ -973,3 +973,22 @@ async def test_gladia_retries_two_transient_startup_failures(code):
     await service._connect()
     assert attempts == 3
     assert service._disconnect.await_count == 0
+
+
+async def test_inflight_preview_timeout_uses_final_once(tmp_path):
+    luna = UncalledLuna()
+    luna.turn = AsyncMock(
+        return_value=TurnDecision(intent="answer", reply="Nini?", early_answer=False)
+    )
+    c = InterviewController(luna, tmp_path)
+    c.flow.stage = Stage.OPENING
+    c.flow.consent_confirmed = c.flow.adult_confirmed = True
+    c.record = CallRecord(tmp_path)
+    c._speak = AsyncMock()
+    c.preview_key = (Stage.OPENING, "Makanisi")
+    c.preview = asyncio.get_running_loop().create_future()
+    asyncio.get_running_loop().call_soon(c.preview.set_exception, TimeoutError())
+    await c._handle_turn("Makanisi", TranscriptionFrame("Makanisi", "p", "1"), 0)
+    luna.turn.assert_awaited_once()
+    assert c.flow.stage == Stage.FOLLOW_UP
+    assert len(c.record.turns) == 2

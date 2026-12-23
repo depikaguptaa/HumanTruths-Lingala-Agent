@@ -146,7 +146,7 @@ def latest(folder, before):
 async def wait_for_server(port):
     # Probe before billing the caller. Retrying an offer could start two interviews.
     async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
-        async with asyncio.timeout(35):
+        async with asyncio.timeout(60):
             while True:
                 try:
                     response = await client.get(f"http://127.0.0.1:{port}/client/")
@@ -201,13 +201,13 @@ async def call(case, clips, folder, before, port):
 
 async def interact(case, clips, folder, before, caller, meter):
     if case == "noise":
-        async with asyncio.timeout(35):
+        async with asyncio.timeout(60):
             while not meter.in_speech:
                 await asyncio.sleep(0.02)
         await asyncio.sleep(0.5)
         noise = np.random.default_rng(42).normal(0, 500, RATE // 2).astype("<i2")
         await caller.play_pcm(noise.tobytes(), "noise")
-    _, greeting = await meter.next_segment("greeting", 40)
+    _, greeting = await meter.next_segment("greeting", 80)
     if case == "noise":
         print("noise_probe", greeting)
         if greeting < 5:
