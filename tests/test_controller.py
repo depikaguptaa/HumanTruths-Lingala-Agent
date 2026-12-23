@@ -120,7 +120,7 @@ async def test_consent_input_before_disclosure_delivery_is_not_sent_to_luna(tmp_
     payload = json.loads(records[0].read_text())
     assert payload["outcome"] == "unconfirmed"
     assert "turns" not in payload
-    assert {item["provider"] for item in payload["usage"]} == {"elevenlabs", "gladia"}
+    assert {item["unit"] for item in payload["usage"]} >= {"session_seconds", "characters_submitted"}
 
 
 async def test_ambient_speech_does_not_cancel_consent_opening(tmp_path, monkeypatch) -> None:
@@ -202,7 +202,7 @@ async def test_withdrawal_removes_checkpoint_before_closing_speech(tmp_path) -> 
     assert payload["call_id"] == controller.record.call_id
     assert payload["outcome"] == "withdrawn"
     assert "turns" not in payload
-    assert {item["provider"] for item in payload["usage"]} == {"elevenlabs", "gladia"}
+    assert {item["unit"] for item in payload["usage"]} >= {"session_seconds", "characters_submitted"}
     assert "Sensitive response" not in checkpoint.read_text()
 
 
@@ -506,6 +506,8 @@ async def test_parallel_sessions_and_extraction_failure(tmp_path):
         controller.flow.consent_confirmed = controller.flow.adult_confirmed = True
         controller.record = CallRecord(tmp_path)
         controller.record.add_turn("influences", "participant", str(index))
+        controller.flow.answers["influences"] = str(index)
+        controller.flow.answer_status["influences"] = "answered"
         controller.record.checkpoint()
         await asyncio.sleep(0)
         await controller._close("completed" if index % 2 else "withdrawn")
@@ -516,9 +518,11 @@ async def test_parallel_sessions_and_extraction_failure(tmp_path):
     for index, call_id in enumerate(ids):
         record = json.loads((tmp_path / f"{call_id}.json").read_text())
         if index % 2:
-            assert record["extraction_status"] == "failed"
+            assert record["extraction_status"] == "answers_only"
             assert [turn["text"] for turn in record["turns"]] == [str(index)]
-            assert record["findings"] == []
+            assert record["findings"][0]["answer"] == str(index)
+            assert record["findings"][0]["themes"] == []
+            assert record["findings"][0]["evidence_turn_ids"] == [record["turns"][0]["turn_id"]]
         else:
             assert "turns" not in record and record["outcome"] == "withdrawn"
 

@@ -6,7 +6,7 @@ import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 DEFAULT_ELEVENLABS_KEYTERMS = (
-    "mangwele,mangwɛlɛ,monganga,lopitalo,bokono,lisalisi,mituna,"
+    "nazali,nandimi,nakanisi,mituna na ngai,nazali na,mangwele,mangwɛlɛ,monganga,lopitalo,bokono,lisalisi,mituna,"
     "vaccin,vaccins,effets secondaires,médecin"
 )
 ELEVENLABS_PRICING_URL = "https://elevenlabs.io/pricing/api"
@@ -14,7 +14,7 @@ GLADIA_PRICING_URL = "https://www.gladia.io/pricing"
 
 
 def configured_stt_provider() -> str:
-    provider = os.getenv("STT_PROVIDER", "gladia").strip().lower()
+    provider = os.getenv("STT_PROVIDER", "elevenlabs").strip().lower()
     if provider not in {"gladia", "elevenlabs"}:
         raise ValueError("STT_PROVIDER must be 'gladia' or 'elevenlabs'")
     return provider
@@ -43,7 +43,7 @@ def append_scribe_live_options(uri: str) -> str:
         key == "commit_strategy" and value == "turn_prediction" for key, value in query
     )
     if turn_prediction and not any(key == "end_of_turn_silence_ms" for key, _ in query):
-        raw_ms = os.getenv("ELEVENLABS_STT_END_OF_TURN_SILENCE_MS", "400")
+        raw_ms = os.getenv("ELEVENLABS_STT_END_OF_TURN_SILENCE_MS", "250")
         try:
             silence_ms = int(raw_ms)
         except ValueError as error:

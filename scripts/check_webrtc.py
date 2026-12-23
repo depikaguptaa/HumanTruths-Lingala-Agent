@@ -577,9 +577,11 @@ async def main():
         )
         if (
             record.get("outcome") != expected
-            or (expected == "completed" and record.get("extraction_status") != "complete")
+            or (expected == "completed" and record.get("extraction_status") not in {"complete", "answers_only"})
             or (expected != "completed" and record.get("turns"))
         ):
+            failed.append(case)
+        if expected == "completed" and not record.get("findings"):
             failed.append(case)
         if case in ("interrupt", "double") and sum(
             bool(t.get("interrupted")) for t in record.get("turns", [])

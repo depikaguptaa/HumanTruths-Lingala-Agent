@@ -53,7 +53,7 @@ from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
 from .flow import InterviewFlow, Stage
-from .llm import LunaInterviewer
+from .llm import Extraction, LunaInterviewer
 from .records import CallRecord, utc_now
 from .stt_config import (
     append_scribe_live_options,
@@ -480,7 +480,11 @@ class InterviewController(FrameProcessor):
                 if isinstance(frame.result, dict) and len(self.fragments) == 1:
                     utterance = frame.result.get("data", {}).get("utterance", {})
                     duration = utterance.get("end", 0) - utterance.get("start", 0)
-                    if speech_ended - speech_started - duration > 0.45:
+                    if frame.result.get("message_type") == "committed_transcript":
+                        # Scribe has no Gladia utterance timestamps. Allow late fragments
+                        # to arrive while classifying the committed text.
+                        await asyncio.sleep(max(0, speech_ended + 0.55 - time.monotonic()))
+                    elif speech_ended - speech_started - duration > 0.45:
                         await asyncio.sleep(max(0, llm_started + 1.6 - time.monotonic()))
             else:
                 # Incomplete thoughts get a longer window to resume before clarification.
@@ -765,6 +769,13 @@ class InterviewController(FrameProcessor):
             except Exception:
                 logger.exception("Post-call extraction failed")
                 self.record.extraction_status = "failed"
+                # Preserve verbatim answers when optional theme generation is unavailable.
+                fallback = LunaInterviewer._normalize_extraction(
+                    Extraction(findings=[]), payload, self.flow.answers, self.flow.answer_status
+                )
+                if fallback.findings:
+                    self.record.findings = [item.model_dump() for item in fallback.findings]
+                    self.record.extraction_status = "answers_only"
         self.record.usage.extend(self.usage_estimates(extra_tts_characters=len(closing_tts_text)))
         self.record.finish(
             outcome,

@@ -7,7 +7,7 @@ A local Python and Pipecat agent conducts a short interview about vaccine percep
 You need Docker with Compose and API access to Gladia or ElevenLabs live transcription, OpenAI Responses and ElevenLabs text-to-dialogue. The app runs locally. Both the browser and synthetic calls use paid APIs.
 
 1. From the repository root, run `cp .env.example .env`.
-2. Set `OPENAI_API_KEY` and `ELEVENLABS_API_KEY` in `.env`, plus `GLADIA_API_KEY` when using the default STT provider. The ElevenLabs API key needs Speech to Text access for Scribe v3 Live. Gladia `solaria-1` is the default; set `STT_PROVIDER=elevenlabs` to use Scribe v3 Live with Lingala/French switching, turn prediction and domain keyterms. The app also uses `gpt-6-luna` and `eleven_v4_turbo`. Check that your accounts have access to the selected models and configured `ELEVENLABS_VOICE_ID`.
+2. Set `OPENAI_API_KEY` and `ELEVENLABS_API_KEY` in `.env`. Enable Speech to Text and Text to Speech for ElevenLabs. Scribe v3 Live is the default. For Gladia, set `STT_PROVIDER=gladia` and `GLADIA_API_KEY`. The app also uses `gpt-6-luna` and `eleven_v4_turbo`. Check that your accounts have access to the selected models and configured `ELEVENLABS_VOICE_ID`.
 3. Run `docker compose up --build` and wait for the server to start.
 4. Choose the [synthetic check](#verify-without-a-microphone) below or open [the Pipecat client](http://localhost:7860/client/). For a browser call, allow microphone access and connect. Use headphones. If the browser connects without audio, use the synthetic check inside Docker. To test interruption, speak while the agent is asking a follow-up.
 
@@ -39,7 +39,9 @@ The JSON measures time from detected speech end to first agent audio on the serv
 
 Cost fields are estimates at public list prices, not the plan-credit amount charged to your account. A slow classification can trigger one backup request after `OPENAI_HEDGE_AFTER_MS`, which may increase model cost.
 
-For a Lingala-only caller, run `docker compose exec -T -e GLADIA_LINGALA_ONLY=1 agent python -u - --execute --pcm lingala < scripts/check_webrtc.py`. This local audio check disables French recognition and uses the interview stage to repeat unclear gate answers. Use the default WebRTC check for code-switching and interruption.
+If theme extraction fails, `answers_only` preserves the original answers and evidence without inferred themes.
+
+For a Lingala-only caller, run `docker compose exec -T -e STT_PROVIDER=gladia -e GLADIA_LINGALA_ONLY=1 agent python -u - --execute --pcm lingala < scripts/check_webrtc.py`. This local audio check disables French recognition and uses the interview stage to repeat unclear gate answers. Use the default WebRTC check for code-switching and interruption.
 
 ## Design and limitations
 
