@@ -124,8 +124,8 @@ class LunaInterviewer:
     async def opening(self) -> str:
         return (
             "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika "
-            "lisolo ntango nyonso. Gladia ekobongola mongongo na yo na makomi. "
-            "OpenAI ekotalela makomi yango. Ondimi kosangana mpe ete tósalela yango boye?"
+            "lisolo ntango nyonso. Mongongo na yo ekobongolama na makomi, mpe AI ekotalela "
+            "makomi yango. Ondimi kosangana mpe ete tósalela yango boye?"
         )
 
     async def confirmed_turn(self, **kwargs):

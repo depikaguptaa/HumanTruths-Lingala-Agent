@@ -1305,7 +1305,6 @@ def build_stt_service():
             commit_strategy=CommitStrategy.TURN_PREDICTION,
             settings=ElevenLabsRealtimeSTTService.Settings(
                 model=configured_stt_model(),
-                language="lin",
                 secondary_languages=["fra"],
                 keyterms=elevenlabs_keyterms(),
                 vad_silence_threshold_secs=1.5,

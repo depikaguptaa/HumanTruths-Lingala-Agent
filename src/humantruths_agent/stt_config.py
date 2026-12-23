@@ -30,9 +30,11 @@ def elevenlabs_keyterms() -> list[str]:
 
 
 def append_scribe_live_options(uri: str) -> str:
-    """Enable documented Scribe v3 Live multilingual mode and short-turn fallback."""
+    """Set project languages and Scribe v3 Live's multilingual/short-turn options."""
     parts = urlsplit(uri)
     query = parse_qsl(parts.query, keep_blank_values=True)
+    if not any(key == "language_code" for key, _ in query):
+        query.append(("language_code", "lin"))
     if not any(key == "multilang_mode" for key, _ in query):
         query.append(("multilang_mode", "true"))
     turn_prediction = any(
