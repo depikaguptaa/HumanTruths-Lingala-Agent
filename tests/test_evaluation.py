@@ -1,0 +1,33 @@
+import runpy
+from pathlib import Path
+
+ev = runpy.run_path(str(Path(__file__).parents[1] / "scripts/evaluate.py"))
+q = "vaccine_perceptions"
+
+
+def test_dropped_and_split_mixed():
+    score = ev["score_words"]
+    assert score(["mixed"], []) == (7, 7, [7, 7])
+    turns = [
+        dict(question_id=q, text=x) for x in ("Nazali na mituna", "sur les effets secondaires")
+    ]
+    assert score(["mixed"], turns) == (0, 7, [0, 7])
+    assert score(["fear"], [])[2] == [3, 3]
+
+
+def test_grounded_and_reviewed():
+    t = dict(turn_id="a", speaker="participant", question_id=q, text="Makanisi")
+    f = dict(
+        question_id=q,
+        answer=t["text"],
+        themes=["Opinion"],
+        status="answered",
+        evidence_turn_ids=["a"],
+    )
+    d = dict(turns=[t], findings=[f])
+    grade = ev["extraction"]
+    assert grade(d, {})[q] is None
+    assert grade(d, {q: True})[q]
+    assert not grade(d, {q: False})[q]
+    for field, value in [("answer", "invented"), ("themes", []), ("evidence_turn_ids", ["b"])]:
+        assert not grade(dict(d, findings=[dict(f, **{field: value})]), {q: True})[q]

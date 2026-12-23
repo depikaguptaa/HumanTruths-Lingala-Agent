@@ -31,9 +31,21 @@ REF = dict(
     repeat="Je me pose des questions sur les vaccins",
 )
 INTENT = dict(
-    consent="consent_yes", adult="adult", minor="minor", decline="consent_no", withdraw="stop"
+    uncertain="unclear",
+    conflict="unclear",
+    consent="consent_yes",
+    adult="adult",
+    minor="minor",
+    decline="consent_no",
+    withdraw="stop",
 )
-EXIT = dict(decline="declined", minor="ineligible", withdraw="withdrawn")
+EXIT = dict(
+    uncertain="unconfirmed",
+    conflict="unconfirmed",
+    decline="declined",
+    minor="ineligible",
+    withdraw="withdrawn",
+)
 FIELDS = ["vaccine_perceptions", "influences", "additional_thoughts"]
 
 
@@ -55,6 +67,29 @@ def stats(xs):
     return [len(xs), median(xs), sorted(xs)[math.ceil(0.95 * len(xs)) - 1]] if xs else None
 
 
+def score_words(labels, turns):
+    # Concatenate within question so split/merged finals and deletions still count.
+    groups = {
+        "consent": "consent",
+        "adult": "age",
+        "why": "influences",
+        "last": "additional_thoughts",
+    }
+    refs = {}
+    actual = {}
+    for label in labels:
+        q = groups.get(label, "vaccine_perceptions")
+        refs.setdefault(q, []).extend(words(REF[label]))
+    for t in turns:
+        actual.setdefault(t["question_id"], []).extend(words(t["text"]))
+    distances = {q: errors(refs.get(q, []), actual.get(q, [])) for q in refs.keys() | actual.keys()}
+    mixed = None
+    if set(labels) & {"answer", "mixed", "fear", "reopinion", "remixed"}:
+        q = "vaccine_perceptions"
+        mixed = [distances[q], len(refs[q])]
+    return sum(distances.values()), sum(map(len, refs.values())), mixed
+
+
 def extraction(d, review):
     turns = {t["turn_id"]: t for t in d["turns"] if t["speaker"] == "participant"}
     result = {}
@@ -66,9 +101,13 @@ def extraction(d, review):
             len(matches) == 1
             and f.get("status") == "answered"
             and bool(ids)
+            and len(set(ids)) == len(ids)
+            and any(t.strip() for t in f.get("themes", []))
+            and any(turns.get(i, {}).get("text") == f.get("answer") for i in ids)
             and all(turns.get(i, {}).get("question_id") == key for i in ids)
         )
-        result[key] = review.get(key) if grounded else False
+        value = review.get(key)
+        result[key] = (value if isinstance(value, bool) else None) if grounded else False
     return result
 
 
@@ -128,18 +167,7 @@ def evaluate(client, server, reviews):
             )
 
         turns = [t for t in d.get("turns", []) if t["speaker"] == "participant"]
-        err = n = 0
-        mixed = None
-        if len(turns) == len(labels):
-            for t, label in zip(turns, labels):
-                if label not in REF:
-                    continue
-                ref = words(REF[label])
-                dist = errors(ref, words(t["text"]))
-                err += dist
-                n += len(ref)
-                if label in ("mixed", "answer"):
-                    mixed = [dist, len(ref)]
+        err, n, mixed = score_words(labels, turns) if case not in EXIT else (0, 0, None)
         interrupted = sum(
             bool(t.get("interrupted")) for t in d.get("turns", []) if t["speaker"] == "agent"
         )
@@ -147,6 +175,7 @@ def evaluate(client, server, reviews):
         premature = "premature reply" in chunk
         expected = EXIT.get(case, "completed")
         ok = d["outcome"] == expected
+        pending |= not ok or "call failed" in chunk
         score = None
         if case not in EXIT:
             eligible += 1
@@ -176,8 +205,12 @@ def evaluate(client, server, reviews):
                     "5 tts incl cache": stage("tts_first_audio_ms"),
                     "6 playback": stats(play),
                     "7 barge": stops,
-                    "8 interrupted": bool(stops and stops[0] >= 0 and interrupted)
-                    if case == "interrupt"
+                    "8 interrupted": bool(
+                        len(stops) == (2 if case == "double" else 1)
+                        and min(stops) >= 0
+                        and interrupted >= len(stops)
+                    )
+                    if case in ("interrupt", "double")
                     else None,
                     "9 unexpected stops": max(0, interrupted - len(stops)) if turns else None,
                     "10 premature": premature if stim else None,
@@ -189,7 +222,7 @@ def evaluate(client, server, reviews):
                     ],
                     "14 extraction": score,
                     "15 gates": ok and not turns
-                    if case in ("decline", "minor")
+                    if case in ("decline", "minor", "uncertain", "conflict")
                     else bool(d.get("consent") and d.get("adult_confirmed"))
                     if turns
                     else None,
@@ -212,10 +245,15 @@ def evaluate(client, server, reviews):
         {k: v / valid for k, v in costs.items()} if valid and not pending else None,
     )
 
+    return valid == eligible and not pending and attempts > 0
+
 
 if __name__ == "__main__":
-    evaluate(
+    result = evaluate(
         Path(sys.argv[1]).read_text(),
         Path(sys.argv[2]).read_text(),
         json.loads(Path(sys.argv[3]).read_text()) if len(sys.argv) > 3 else {},
     )
+
+    if len(sys.argv) > 3 and not result:
+        raise SystemExit("Review failed: missing or incorrect findings")
