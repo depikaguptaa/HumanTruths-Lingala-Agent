@@ -49,6 +49,8 @@ def summarize_costs(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         if not isinstance(usage, list):
             raise ValueError("call record usage must be a list")
         per_call: dict[tuple[str, str, str], Decimal] = {}
+        seconds = Decimal(0)
+        by_currency: dict[str, Decimal] = {}
         for item in usage:
             if not isinstance(item, Mapping):
                 raise ValueError("usage entries must be objects")
@@ -61,6 +63,15 @@ def summarize_costs(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                 raise ValueError("usage entry cost must be numeric") from error
             if not cost.is_finite() or cost < 0:
                 raise ValueError("usage entry cost must be finite and non-negative")
+            if provider == "gladia" and item.get("unit") == "session_seconds":
+                try:
+                    duration = Decimal(str(item.get("quantity")))
+                except InvalidOperation as error:
+                    raise ValueError("invalid session duration") from error
+                if not duration.is_finite() or duration < 0:
+                    raise ValueError("invalid session duration")
+                seconds += duration
+            by_currency[currency] = by_currency.get(currency, Decimal(0)) + cost
             key = (provider, model, currency)
             per_call[key] = per_call.get(key, Decimal(0)) + cost
             provider_totals[key] = provider_totals.get(key, Decimal(0)) + cost
@@ -71,6 +82,12 @@ def summarize_costs(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                 "call_id": str(record.get("call_id", "unknown")),
                 "outcome": record.get("outcome", "unknown"),
                 "has_usage_records": bool(usage),
+                "estimated_cost_per_minute": {
+                    currency: float(cost * 60 / seconds)
+                    for currency, cost in sorted(by_currency.items())
+                }
+                if seconds
+                else None,
                 "estimated_costs": [
                     {
                         "provider": provider,

@@ -78,3 +78,18 @@ def test_cost_summary_groups_by_call_provider_model_and_currency() -> None:
         {"currency": "EUR", "cost": 0.0005},
         {"currency": "USD", "cost": 0.000001},
     ]
+
+
+def test_minute_rate_uses_session_duration_and_keeps_currencies_separate():
+    import pytest
+
+    duration = dict(
+        provider="gladia", currency="EUR", cost=0.003, unit="session_seconds", quantity=30
+    )
+    usage = [duration, dict(provider="openai", currency="USD", cost=0.002)]
+    calls = summarize_costs([dict(usage=usage), dict(usage=usage[1:])])["calls"]
+    assert calls[0]["estimated_cost_per_minute"] == {"EUR": 0.006, "USD": 0.004}
+    assert calls[1]["estimated_cost_per_minute"] is None
+    duration["quantity"] = -1
+    with pytest.raises(ValueError, match="duration"):
+        summarize_costs([dict(usage=usage)])
