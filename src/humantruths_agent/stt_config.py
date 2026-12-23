@@ -6,7 +6,8 @@ import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 DEFAULT_ELEVENLABS_KEYTERMS = (
-    "nazali,nandimi,nakanisi,mituna na ngai,nazali na,mangwele,mangwɛlɛ,monganga,lopitalo,bokono,lisalisi,mituna,"
+    "nazali,nandimi,nakanisi,mituna na ngai,nazali na,mangwele,mangwɛlɛ,monganga,lopitalo,"
+    "bokono,lisalisi,mituna,"
     "vaccin,vaccins,effets secondaires,médecin"
 )
 ELEVENLABS_PRICING_URL = "https://elevenlabs.io/pricing/api"

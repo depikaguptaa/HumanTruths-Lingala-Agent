@@ -120,7 +120,10 @@ async def test_consent_input_before_disclosure_delivery_is_not_sent_to_luna(tmp_
     payload = json.loads(records[0].read_text())
     assert payload["outcome"] == "unconfirmed"
     assert "turns" not in payload
-    assert {item["unit"] for item in payload["usage"]} >= {"session_seconds", "characters_submitted"}
+    assert {item["unit"] for item in payload["usage"]} >= {
+        "session_seconds",
+        "characters_submitted",
+    }
 
 
 async def test_ambient_speech_does_not_cancel_consent_opening(tmp_path, monkeypatch) -> None:
@@ -202,7 +205,10 @@ async def test_withdrawal_removes_checkpoint_before_closing_speech(tmp_path) -> 
     assert payload["call_id"] == controller.record.call_id
     assert payload["outcome"] == "withdrawn"
     assert "turns" not in payload
-    assert {item["unit"] for item in payload["usage"]} >= {"session_seconds", "characters_submitted"}
+    assert {item["unit"] for item in payload["usage"]} >= {
+        "session_seconds",
+        "characters_submitted",
+    }
     assert "Sensitive response" not in checkpoint.read_text()
 
 

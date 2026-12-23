@@ -577,7 +577,10 @@ async def main():
         )
         if (
             record.get("outcome") != expected
-            or (expected == "completed" and record.get("extraction_status") not in {"complete", "answers_only"})
+            or (
+                expected == "completed"
+                and record.get("extraction_status") not in {"complete", "answers_only"}
+            )
             or (expected != "completed" and record.get("turns"))
         ):
             failed.append(case)
