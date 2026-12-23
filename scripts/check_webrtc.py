@@ -356,6 +356,14 @@ async def local_call(case, clips, folder, before):
             await super().start(frame)
             await self.set_transport_ready(frame)
 
+        async def process_frame(self, frame, direction):
+            from pipecat.frames.frames import InterruptionFrame
+
+            await super().process_frame(frame, direction)
+            # An interruption flushes the queued TTSStoppedFrame.
+            if isinstance(frame, InterruptionFrame):
+                await meter.end_segment()
+
         async def write_frame(self, frame):
             if isinstance(frame, TTSStoppedFrame):
                 await meter.end_segment()
