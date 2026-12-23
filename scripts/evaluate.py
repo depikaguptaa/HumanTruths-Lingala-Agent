@@ -159,6 +159,12 @@ def evaluate(client, server, reviews, output_dir=None):
     output_dir = Path(output_dir or os.getenv("HT_EVAL_OUTPUT_DIR", "output"))
     print("provider connection attempts and recoveries", json.dumps(connection_stats(server)))
     costs = Counter()
+    peer_times = []
+    slowest = []
+    endpoints_all = []
+    all_metrics = []
+    onsets = []
+    playback = []
     valid = completed = eligible = attempts = 0
     pending = False
     for chunk in re.split(r"(?m)^CASE ", client)[1:]:
@@ -197,6 +203,13 @@ def evaluate(client, server, reviews, output_dir=None):
                 if first:
                     play.append(round((peer[i] - first) * 1000))
         metrics = d.get("metrics", [])
+        all_metrics.extend(metrics)
+        onsets.extend(vad)
+        endpoints_all.extend(endpoints)
+        playback.extend(play)
+        for label, value in re.findall(r"(\w+) peer_ms (\d+)", chunk):
+            peer_times.append(int(value))
+            slowest.append((int(value), case, label))
 
         turns = [t for t in d.get("turns", []) if t["speaker"] == "participant"]
         err, n, mixed = score_words(labels, turns) if case not in EXIT else (0, 0, None)
@@ -293,6 +306,36 @@ def evaluate(client, server, reviews, output_dir=None):
         {k: v / valid for k, v in costs.items()} if valid and not pending else None,
     )
 
+    # Pool raw turns so percentiles reflect the actual number of observations.
+    print(
+        "pooled [count, median, p95] ms",
+        json.dumps(
+            {
+                "peer": stats(peer_times),
+                "vad_onset": stats(onsets),
+                "endpoint": stats(endpoints_all),
+                "playback": stats(playback),
+                "dispatch": stats(
+                    [
+                        offsets.get(
+                            "vad_stop_to_llm_start_ms",
+                            offsets.get("speech_end_to_final_transcript_ms"),
+                        )
+                        for m in all_metrics
+                        if (offsets := m["stage_offsets_ms"]).get(
+                            "vad_stop_to_llm_start_ms",
+                            offsets.get("speech_end_to_final_transcript_ms"),
+                        )
+                        is not None
+                    ]
+                ),
+                "final": stage_stats(all_metrics, "transcript_final_vs_vad_stop_ms"),
+                "llm": stage_stats(all_metrics, "llm_ms"),
+                "dynamic_tts": stage_stats(all_metrics, "tts_first_audio_ms", "dynamic"),
+                "slowest_turns": sorted(slowest, reverse=True)[:5],
+            }
+        ),
+    )
     return valid == eligible and not pending and attempts > 0
 
 
