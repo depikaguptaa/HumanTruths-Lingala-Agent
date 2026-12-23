@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!uv.lock
+!src/
+!src/humantruths_agent/
+!src/humantruths_agent/*.py
+!README.md
+src/**/*.egg-info/
+**/__pycache__/

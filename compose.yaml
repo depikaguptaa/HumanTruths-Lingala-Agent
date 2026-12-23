@@ -1,0 +1,10 @@
+services:
+  agent:
+    build: .
+    env_file: .env
+    ports:
+      - "127.0.0.1:7860:7860"
+    volumes:
+      - ./output:/app/output
+    init: true
+    restart: unless-stopped
