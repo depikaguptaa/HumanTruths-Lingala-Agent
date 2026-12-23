@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "call_id": "5c91e50e-209f-4e90-94f9-397753777563",
+  "call_id": "e8b4666e-cef9-46a7-bfa6-68c6e7e4dbee",
   "outcome": "completed",
   "study_version": "v1",
-  "started_at": "2026-12-23T06:20:54.834734+00:00",
-  "ended_at": "2026-12-23T06:21:51.883807+00:00",
+  "started_at": "2026-12-23T12:41:51.770906+00:00",
+  "ended_at": "2026-12-23T12:42:47.110026+00:00",
   "consent": true,
   "adult_confirmed": true,
   "models": {
@@ -14,133 +14,133 @@
   },
   "turns": [
     {
-      "turn_id": "1cd907b8-6ce5-4144-b85a-eff2fe09957f",
+      "turn_id": "b47f5f90-da66-4a89-93d5-b408e997eb46",
       "question_id": "consent",
       "speaker": "agent",
       "text": "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika lisolo ntango nyonso. Gladia ekobongola mongongo na yo na makomi. OpenAI ekotalela makomi yango. Ondimi kosangana mpe ete tósalela yango boye?",
       "language": "ln",
-      "start_ms": 1228,
-      "end_ms": 17802,
+      "start_ms": 1167,
+      "end_ms": 17728,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "f2cbfbdb-7d24-488f-8d4f-173541030f24",
+      "turn_id": "af1918e0-e10e-4812-aa16-9d4396850a99",
       "question_id": "consent",
       "speaker": "participant",
       "text": "Oui. Je consens à participer à cet entretien.",
       "language": "fr",
-      "start_ms": 18834,
-      "end_ms": 21531,
+      "start_ms": 18711,
+      "end_ms": 21414,
       "interrupted": false,
       "delivery": "unknown",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "ca06c209-ae61-4341-810b-44aec0107cbf",
+      "turn_id": "b8952c5b-a973-452a-b5be-3252d1fe06df",
       "question_id": "age",
       "speaker": "agent",
       "text": "Matɔndi. Ozali na mbula zomi na mwambe to koleka?",
       "language": "ln",
-      "start_ms": 22582,
-      "end_ms": 26579,
+      "start_ms": 22085,
+      "end_ms": 26009,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "2304a7ec-99fd-4a61-9ffc-b2648b9b607b",
+      "turn_id": "97ed83e5-1e44-4fc7-beec-b996031f36e4",
       "question_id": "age",
       "speaker": "participant",
       "text": "J'ai 30 ans.",
       "language": "fr",
-      "start_ms": 27536,
-      "end_ms": 28312,
+      "start_ms": 27014,
+      "end_ms": 27771,
       "interrupted": false,
       "delivery": "unknown",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "a064f540-40e6-43e5-9187-4edc92dcf0a3",
+      "turn_id": "3c81d537-3a41-4c3e-8388-e2dce12a4466",
       "question_id": "vaccine_perceptions",
       "speaker": "agent",
       "text": "Makanisi na yo ezali nini mpo na mangwele?",
       "language": "ln",
-      "start_ms": 29197,
-      "end_ms": 32400,
+      "start_ms": 28738,
+      "end_ms": 31780,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "5fdd3a12-d581-46af-a897-ff1d18af1526",
+      "turn_id": "4a062b80-d3fc-472f-9190-75f7f68a4e97",
       "question_id": "vaccine_perceptions",
       "speaker": "participant",
-      "text": "nakanisi que les vaccins protègent les enfants.",
+      "text": "natyelaka monganga motema.",
       "language": "fr",
-      "start_ms": 33395,
-      "end_ms": 35955,
+      "start_ms": 32793,
+      "end_ms": 34756,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "6d328ea2-4e4e-4d20-8078-5ea63802fd6e",
+      "turn_id": "f63b387e-0ca9-4eb7-8628-99f2fac31b1c",
       "question_id": "influences",
       "speaker": "agent",
-      "text": "Nini esali ete okanisa bongo?",
+      "text": "Nini esalaka ete otyela bango motema?",
       "language": "ln",
-      "start_ms": 37110,
-      "end_ms": 39831,
+      "start_ms": 35710,
+      "end_ms": 38590,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "29019fff-fd73-4e8f-8d60-dfe3d20ec955",
+      "turn_id": "a9c964fc-4b30-4557-996c-8424f3a3ab52",
       "question_id": "influences",
       "speaker": "participant",
       "text": "Ma famille et mon médecin influencent mon avis.",
       "language": "fr",
-      "start_ms": 40694,
-      "end_ms": 43374,
+      "start_ms": 39591,
+      "end_ms": 42230,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "5f17c276-8b0d-420a-b799-838e8604be5e",
+      "turn_id": "3338e14c-4f41-4d60-b314-bf1c302e0dd8",
       "question_id": "additional_thoughts",
       "speaker": "agent",
       "text": "Olingi kobakisa likambo mosusu?",
       "language": "ln",
-      "start_ms": 44183,
-      "end_ms": 46660,
+      "start_ms": 43011,
+      "end_ms": 45408,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "fe97b331-ca0c-442b-91fe-4ef322881ecf",
+      "turn_id": "c7a940f2-1643-4f91-a802-afe56c2d94ec",
       "question_id": "additional_thoughts",
       "speaker": "participant",
       "text": "Je souhaite des informations claires.",
       "language": "fr",
-      "start_ms": 47674,
-      "end_ms": 49551,
+      "start_ms": 46271,
+      "end_ms": 48192,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "a3a2a1f6-3913-4ba2-9145-928b18db84de",
+      "turn_id": "f6271406-db22-487f-8afb-ce8fa1d70f49",
       "question_id": null,
       "speaker": "agent",
       "text": "Matɔndi mingi mpo na ntango na yo. Tikala malamu.",
       "language": "ln",
-      "start_ms": 50356,
-      "end_ms": 54450,
+      "start_ms": 49198,
+      "end_ms": 53119,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
@@ -150,12 +150,12 @@
     {
       "question_id": "vaccine_perceptions",
       "status": "answered",
-      "answer": "nakanisi que les vaccins protègent les enfants.",
+      "answer": "natyelaka monganga motema.",
       "themes": [
-        "The vaccines protect children."
+        "Trusts the doctor."
       ],
       "evidence_turn_ids": [
-        "5fdd3a12-d581-46af-a897-ff1d18af1526"
+        "4a062b80-d3fc-472f-9190-75f7f68a4e97"
       ]
     },
     {
@@ -163,10 +163,10 @@
       "status": "answered",
       "answer": "Ma famille et mon médecin influencent mon avis.",
       "themes": [
-        "Family and the participant’s doctor influence their opinion."
+        "Family and doctor influence their opinion."
       ],
       "evidence_turn_ids": [
-        "29019fff-fd73-4e8f-8d60-dfe3d20ec955"
+        "a9c964fc-4b30-4557-996c-8424f3a3ab52"
       ]
     },
     {
@@ -177,64 +177,64 @@
         "Wants clear information."
       ],
       "evidence_turn_ids": [
-        "fe97b331-ca0c-442b-91fe-4ef322881ecf"
+        "c7a940f2-1643-4f91-a802-afe56c2d94ec"
       ]
     }
   ],
   "metrics": [
     {
-      "turn_id": "a064f540-40e6-43e5-9187-4edc92dcf0a3",
-      "response_kind": "dynamic",
-      "clock_source": "server_monotonic_proxy",
-      "stage_offsets_ms": {
-        "speech_end_to_final_transcript_ms": 324,
-        "llm_ms": 561,
-        "hold_ms": 0,
-        "tts_first_audio_ms": 162
-      },
-      "response_ms": 1049,
-      "interruption_stop_ms": null,
-      "failure": null
-    },
-    {
-      "turn_id": "6d328ea2-4e4e-4d20-8078-5ea63802fd6e",
-      "response_kind": "dynamic",
-      "clock_source": "server_monotonic_proxy",
-      "stage_offsets_ms": {
-        "speech_end_to_final_transcript_ms": 247,
-        "llm_ms": 756,
-        "hold_ms": 153,
-        "tts_first_audio_ms": 163
-      },
-      "response_ms": 1322,
-      "interruption_stop_ms": null,
-      "failure": null
-    },
-    {
-      "turn_id": "5f17c276-8b0d-420a-b799-838e8604be5e",
-      "response_kind": "dynamic",
-      "clock_source": "server_monotonic_proxy",
-      "stage_offsets_ms": {
-        "speech_end_to_final_transcript_ms": 240,
-        "llm_ms": 566,
-        "hold_ms": 3,
-        "tts_first_audio_ms": 155
-      },
-      "response_ms": 965,
-      "interruption_stop_ms": null,
-      "failure": null
-    },
-    {
-      "turn_id": "a3a2a1f6-3913-4ba2-9145-928b18db84de",
-      "response_kind": "dynamic",
+      "turn_id": "3c81d537-3a41-4c3e-8388-e2dce12a4466",
+      "response_kind": "prompt_cache",
       "clock_source": "server_monotonic_proxy",
       "stage_offsets_ms": {
         "speech_end_to_final_transcript_ms": 262,
-        "llm_ms": 538,
-        "hold_ms": 4,
-        "tts_first_audio_ms": 177
+        "llm_ms": 705,
+        "hold_ms": 0,
+        "tts_first_audio_ms": 0
       },
-      "response_ms": 984,
+      "response_ms": 970,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "f63b387e-0ca9-4eb7-8628-99f2fac31b1c",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "speech_end_to_final_transcript_ms": 281,
+        "llm_ms": 496,
+        "hold_ms": 176,
+        "tts_first_audio_ms": 163
+      },
+      "response_ms": 1117,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "3338e14c-4f41-4d60-b314-bf1c302e0dd8",
+      "response_kind": "prompt_cache",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "speech_end_to_final_transcript_ms": 273,
+        "llm_ms": 505,
+        "hold_ms": 3,
+        "tts_first_audio_ms": 0
+      },
+      "response_ms": 783,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "f6271406-db22-487f-8afb-ce8fa1d70f49",
+      "response_kind": "prompt_cache",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "speech_end_to_final_transcript_ms": 241,
+        "llm_ms": 761,
+        "hold_ms": 4,
+        "tts_first_audio_ms": 0
+      },
+      "response_ms": 1008,
       "interruption_stop_ms": null,
       "failure": null
     }
@@ -244,9 +244,9 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "uncached_input_tokens",
-      "quantity": 212,
+      "quantity": 229,
       "currency": "USD",
-      "cost": 2.12e-05,
+      "cost": 2.29e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
@@ -271,9 +271,9 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "uncached_input_tokens",
-      "quantity": 208,
+      "quantity": 225,
       "currency": "USD",
-      "cost": 2.08e-05,
+      "cost": 2.25e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
@@ -298,9 +298,9 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "uncached_input_tokens",
-      "quantity": 234,
+      "quantity": 278,
       "currency": "USD",
-      "cost": 2.34e-05,
+      "cost": 2.78e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
@@ -325,9 +325,9 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "uncached_input_tokens",
-      "quantity": 237,
+      "quantity": 263,
       "currency": "USD",
-      "cost": 2.37e-05,
+      "cost": 2.63e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
@@ -352,9 +352,9 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "uncached_input_tokens",
-      "quantity": 242,
+      "quantity": 288,
       "currency": "USD",
-      "cost": 2.42e-05,
+      "cost": 2.88e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
@@ -379,9 +379,9 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "uncached_input_tokens",
-      "quantity": 549,
+      "quantity": 595,
       "currency": "USD",
-      "cost": 5.49e-05,
+      "cost": 5.95e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
@@ -397,27 +397,27 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "unit": "output_tokens",
-      "quantity": 173,
+      "quantity": 197,
       "currency": "USD",
-      "cost": 8.65e-05,
+      "cost": 9.85e-05,
       "basis": "provider_reported_tokens_cost_estimate"
     },
     {
       "provider": "elevenlabs",
       "model": "eleven_v4_turbo",
       "unit": "characters_submitted",
-      "quantity": 418,
+      "quantity": 37,
       "currency": "USD",
-      "cost": 0.01672,
+      "cost": 0.00148,
       "basis": "estimated_from_published_rate"
     },
     {
       "provider": "gladia",
       "model": "solaria-1",
       "unit": "session_seconds",
-      "quantity": 57.048,
+      "quantity": 55.338,
       "currency": "EUR",
-      "cost": 0.006814,
+      "cost": 0.00661,
       "basis": "estimated_from_published_rate"
     }
   ],
