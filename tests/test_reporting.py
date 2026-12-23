@@ -1,0 +1,80 @@
+from humantruths_agent.reporting import summarize_costs, summarize_latency
+
+
+def test_latency_summary_uses_nearest_rank_and_reports_misses() -> None:
+    summary = summarize_latency(
+        [
+            {"response_ms": 400, "failure": None},
+            {"response_ms": 700, "failure": None},
+            {"response_ms": 1100, "failure": None},
+            {"response_ms": None, "failure": "tts"},
+        ]
+    )
+
+    assert summary == {
+        "clock_source": "server_monotonic_proxy",
+        "sample_count": 3,
+        "p50_ms": 700,
+        "p95_ms": 1100,
+        "max_ms": 1100,
+        "under_1000_ms_count": 2,
+        "under_1000_ms_percent": 66.7,
+        "failure_count": 1,
+    }
+
+
+def test_latency_summary_marks_empty_sample_as_unmeasured() -> None:
+    summary = summarize_latency([{"response_ms": None, "failure": "provider"}])
+
+    assert summary["sample_count"] == 0
+    assert summary["p50_ms"] is None
+    assert summary["p95_ms"] is None
+    assert summary["under_1000_ms_percent"] is None
+    assert summary["failure_count"] == 1
+
+
+def test_cost_summary_groups_by_call_provider_model_and_currency() -> None:
+    summary = summarize_costs(
+        [
+            {
+                "call_id": "call-1",
+                "outcome": "completed",
+                "usage": [
+                    {
+                        "provider": "openai",
+                        "model": "gpt-6-luna",
+                        "currency": "USD",
+                        "cost": 0.000001,
+                    },
+                    {
+                        "provider": "gladia",
+                        "model": "solaria-1",
+                        "currency": "EUR",
+                        "cost": 0.0005,
+                    },
+                ],
+            },
+            {"call_id": "call-2", "outcome": "declined", "usage": []},
+        ]
+    )
+
+    assert summary["call_count"] == 2
+    assert summary["calls"][0]["estimated_costs"] == [
+        {
+            "provider": "gladia",
+            "model": "solaria-1",
+            "currency": "EUR",
+            "cost": 0.0005,
+        },
+        {
+            "provider": "openai",
+            "model": "gpt-6-luna",
+            "currency": "USD",
+            "cost": 0.000001,
+        },
+    ]
+    assert summary["calls"][1]["has_usage_records"] is False
+    assert summary["totals_by_currency"] == [
+        {"currency": "EUR", "cost": 0.0005},
+        {"currency": "USD", "cost": 0.000001},
+    ]

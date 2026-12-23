@@ -1,0 +1,103 @@
+"""Small, reproducible summaries for recorded server-side latency samples."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+
+def _nearest_rank(values: list[int], percentile: float) -> int | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, math.ceil(percentile * len(ordered)))
+    return ordered[rank - 1]
+
+
+def summarize_latency(metrics: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    samples: list[int] = []
+    failures = 0
+    for metric in metrics:
+        value = metric.get("response_ms")
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            samples.append(value)
+        if metric.get("failure") is not None:
+            failures += 1
+
+    under_target = sum(value < 1000 for value in samples)
+    return {
+        "clock_source": "server_monotonic_proxy",
+        "sample_count": len(samples),
+        "p50_ms": _nearest_rank(samples, 0.50),
+        "p95_ms": _nearest_rank(samples, 0.95),
+        "max_ms": max(samples) if samples else None,
+        "under_1000_ms_count": under_target,
+        "under_1000_ms_percent": round(100 * under_target / len(samples), 1) if samples else None,
+        "failure_count": failures,
+    }
+
+
+def summarize_costs(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    calls: list[dict[str, Any]] = []
+    provider_totals: dict[tuple[str, str, str], Decimal] = {}
+    currency_totals: dict[str, Decimal] = {}
+
+    for record in records:
+        usage = record.get("usage", [])
+        if not isinstance(usage, list):
+            raise ValueError("call record usage must be a list")
+        per_call: dict[tuple[str, str, str], Decimal] = {}
+        for item in usage:
+            if not isinstance(item, Mapping):
+                raise ValueError("usage entries must be objects")
+            provider = str(item.get("provider", "unknown"))
+            model = str(item.get("model", "unknown"))
+            currency = str(item.get("currency", "unknown"))
+            try:
+                cost = Decimal(str(item.get("cost", 0)))
+            except InvalidOperation as error:
+                raise ValueError("usage entry cost must be numeric") from error
+            if not cost.is_finite() or cost < 0:
+                raise ValueError("usage entry cost must be finite and non-negative")
+            key = (provider, model, currency)
+            per_call[key] = per_call.get(key, Decimal(0)) + cost
+            provider_totals[key] = provider_totals.get(key, Decimal(0)) + cost
+            currency_totals[currency] = currency_totals.get(currency, Decimal(0)) + cost
+
+        calls.append(
+            {
+                "call_id": str(record.get("call_id", "unknown")),
+                "outcome": record.get("outcome", "unknown"),
+                "has_usage_records": bool(usage),
+                "estimated_costs": [
+                    {
+                        "provider": provider,
+                        "model": model,
+                        "currency": currency,
+                        "cost": float(cost),
+                    }
+                    for (provider, model, currency), cost in sorted(per_call.items())
+                ],
+            }
+        )
+
+    return {
+        "costs_are_estimates": True,
+        "call_count": len(calls),
+        "calls": calls,
+        "totals_by_provider_model_currency": [
+            {
+                "provider": provider,
+                "model": model,
+                "currency": currency,
+                "cost": float(cost),
+            }
+            for (provider, model, currency), cost in sorted(provider_totals.items())
+        ],
+        "totals_by_currency": [
+            {"currency": currency, "cost": float(cost)}
+            for currency, cost in sorted(currency_totals.items())
+        ],
+    }
