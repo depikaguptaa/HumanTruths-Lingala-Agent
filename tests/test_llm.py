@@ -1,0 +1,213 @@
+from types import SimpleNamespace
+
+import pytest
+
+from humantruths_agent.flow import Stage
+from humantruths_agent.llm import Extraction, Finding, LunaInterviewer, TurnDecision
+
+
+class FakeResponses:
+    def __init__(self, parsed):
+        self.parsed = parsed
+
+    async def create(self, **kwargs):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
+    async def __aiter__(self):
+        yield SimpleNamespace(type="response.output_text.delta", delta="Y")
+        yield SimpleNamespace(type="response.output_text.done", text=self.parsed.intent)
+
+
+class FakeClient:
+    def __init__(self, parsed):
+        self.responses = FakeResponses(parsed)
+
+
+@pytest.mark.asyncio
+async def test_stage_invalid_intent_becomes_unclear_without_validation_error() -> None:
+    interviewer = LunaInterviewer(api_key="test")
+    interviewer.client = FakeClient(
+        TurnDecision(intent="adult", reply="Please clarify.", early_answer=True)
+    )
+
+    decision = await interviewer.turn(
+        stage=Stage.CONSENT,
+        transcript="yes",
+        instruction="Ask for consent.",
+        history=[],
+        unclear_count=0,
+    )
+
+    assert decision.intent == "unclear"
+    assert decision.early_answer is False
+
+
+def test_extraction_uses_protocol_status_and_drops_unknown_questions() -> None:
+    extraction = Extraction(
+        findings=[
+            Finding(
+                question_id="vaccine_perceptions",
+                status="answered",
+                answer="model guessed this",
+                themes=["unsupported theme"],
+                evidence_turn_ids=["skip-turn"],
+            ),
+            Finding(
+                question_id="unplanned_question",
+                status="answered",
+                answer="extra",
+                themes=["extra"],
+                evidence_turn_ids=["answer-turn"],
+            ),
+        ]
+    )
+    turns = [
+        {
+            "turn_id": "skip-turn",
+            "question_id": "vaccine_perceptions",
+            "speaker": "participant",
+            "text": "Skip this question",
+        },
+        {
+            "turn_id": "answer-turn",
+            "question_id": "additional_thoughts",
+            "speaker": "participant",
+            "text": "My family shaped my view.",
+        },
+    ]
+
+    normalized = LunaInterviewer._normalize_extraction(
+        extraction,
+        turns,
+        answers={"vaccine_perceptions": None, "additional_thoughts": "My family shaped my view."},
+        answer_status={"vaccine_perceptions": "skipped", "additional_thoughts": "answered"},
+    )
+
+    assert [finding.question_id for finding in normalized.findings] == [
+        "vaccine_perceptions",
+        "additional_thoughts",
+    ]
+    assert normalized.findings[0].status == "skipped"
+    assert normalized.findings[0].answer is None
+    assert normalized.findings[0].themes == []
+    assert normalized.findings[1].answer == "My family shaped my view."
+    assert normalized.findings[1].evidence_turn_ids == ["answer-turn"]
+    assert normalized.findings[1].themes == []
+
+
+def test_usage_reports_cached_and_uncached_tokens_separately() -> None:
+    interviewer = LunaInterviewer(api_key="test")
+    response = SimpleNamespace(
+        usage=SimpleNamespace(
+            input_tokens=120,
+            output_tokens=20,
+            input_tokens_details=SimpleNamespace(cached_tokens=20),
+        )
+    )
+
+    interviewer._record_usage(response)
+
+    assert [record["unit"] for record in interviewer.usage_records] == [
+        "uncached_input_tokens",
+        "cached_input_tokens",
+        "output_tokens",
+    ]
+    assert [record["quantity"] for record in interviewer.usage_records] == [100, 20, 20]
+
+
+@pytest.mark.asyncio
+async def test_backup_only_for_slow_confirmed_open_turn(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    interviewer = LunaInterviewer(api_key="test")
+    release = asyncio.Event()
+
+    async def classify(**kwargs):
+        if classify_mock.await_count == 1 and kwargs["stage"] == Stage.OPENING:
+            await release.wait()
+            return "late"
+        return "first"
+
+    classify_mock = AsyncMock(side_effect=classify)
+    monkeypatch.setattr(interviewer, "turn", classify_mock)
+    try:
+        assert await interviewer.confirmed_turn(stage=Stage.OPENING) == "first"
+        assert classify_mock.await_count == 2
+        release.set()
+        await interviewer.finish_usage()
+        assert not interviewer.pending_usage
+        for stage in (Stage.CONSENT, Stage.AGE, Stage.FOLLOW_UP):
+            assert await interviewer.confirmed_turn(stage=stage) == "first"
+        assert classify_mock.await_count == 5
+    finally:
+        await interviewer.client.close()
+
+
+@pytest.mark.asyncio
+async def test_cancel_slow_turn_cancels_both_requests(monkeypatch):
+    import asyncio
+
+    interviewer = LunaInterviewer(api_key="test")
+    both_running = asyncio.Event()
+    active = set()
+
+    async def classify(**kwargs):
+        active.add(asyncio.current_task())
+        if len(active) == 2:
+            both_running.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            active.remove(asyncio.current_task())
+
+    monkeypatch.setattr(interviewer, "turn", classify)
+    task = asyncio.create_task(interviewer.confirmed_turn(stage=Stage.OPENING))
+    try:
+        await asyncio.wait_for(both_running.wait(), 3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not active
+    finally:
+        await interviewer.client.close()
+
+
+@pytest.mark.parametrize(
+    "status,ids,expected",
+    [
+        ("answered", ["a", "b"], ["a", "b"]),
+        ("answered", ["foreign", "b"], ["b"]),
+        ("unclear", ["b"], ["b"]),
+    ],
+)
+def test_clarification_evidence(status, ids, expected):
+    question = "vaccine_perceptions"
+    turns = [
+        {"turn_id": key, "speaker": "participant", "question_id": question, "text": text}
+        for key, text in [("a", "My children"), ("b", "Vaccines matter for them")]
+    ]
+    extraction = Extraction(
+        findings=[
+            Finding(
+                question_id=question,
+                status=status,
+                answer=None,
+                themes=["children"],
+                evidence_turn_ids=ids,
+            )
+        ]
+    )
+    finding = LunaInterviewer._normalize_extraction(
+        extraction, turns, {question: turns[-1]["text"]}, {question: "answered"}
+    ).findings[0]
+    assert finding.evidence_turn_ids == expected
+    assert finding.status == status
+    assert bool(finding.themes) == (len(expected) == 2)
+    assert (finding.answer is None) == (status == "unclear")
