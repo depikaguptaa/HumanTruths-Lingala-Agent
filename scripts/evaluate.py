@@ -228,7 +228,16 @@ def evaluate(client, server, reviews, output_dir=None):
                 {
                     "1 peer": stats(list(map(int, re.findall(r"peer_ms (\d+)", chunk)))),
                     "2 vad": stats(vad),
-                    "3 stt": stage_stats(metrics, "speech_end_to_final_transcript_ms"),
+                    "3 transcript finalization": {
+                        "final_vs_vad_stop": stage_stats(
+                            metrics, "transcript_final_vs_vad_stop_ms"
+                        ),
+                        "vad_stop_to_llm_start": stage_stats(metrics, "vad_stop_to_llm_start_ms")
+                        or stage_stats(metrics, "speech_end_to_final_transcript_ms"),
+                        "final_to_llm_start": stage_stats(
+                            metrics, "transcript_final_to_llm_start_ms"
+                        ),
+                    },
                     "4 llm": stage_stats(metrics, "llm_ms"),
                     "5 tts provider first audio": stage_stats(
                         metrics, "tts_first_audio_ms", "dynamic"

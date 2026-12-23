@@ -144,12 +144,12 @@ class InterviewController(FrameProcessor):
         self.unclear_count = 0
         self.pending_response_start: float | None = None
         self.pending_tts_start: float | None = None
-        self.pending_stt_ms: int | None = None
         self.interruption_started: float | None = None
         self.flush_output = lambda: None
         self.pause_window = 0.42
         self.last_speech_end: float | None = None
         self.last_speech_start: float | None = None
+        self.last_final_transcript_at: float | None = None
         self.active_turn_metric: dict[str, Any] | None = None
         self.pending_agent_turn: Any | None = None
         self.pending_agent_text: str | None = None
@@ -275,6 +275,7 @@ class InterviewController(FrameProcessor):
                 if 0.15 < gap < 1.5:
                     self.pause_window = min(1.25, max(self.pause_window, gap + 0.18))
             self.last_speech_end = None
+            self.last_final_transcript_at = None
             self.last_speech_start = self.last_speech_start or speech_started
             self.interruption_started = speech_started if self.agent_tts_active else None
             self.current_task_id += 1
@@ -325,6 +326,8 @@ class InterviewController(FrameProcessor):
             transcript = frame.text.strip()
             if not transcript or self.flow.stage == Stage.CLOSED:
                 return
+            self.last_final_transcript_at = time.monotonic()
+            logger.info("Timing transcript_frame_final %.3f", self.last_final_transcript_at)
             # Do not treat speech captured before the disclosure is delivered as
             # consent, and do not cancel the opening request because of ambient audio.
             if (
@@ -384,7 +387,7 @@ class InterviewController(FrameProcessor):
         if self.turn_task and not self.turn_task.done():
             self.turn_task.cancel()
         self.current_task_id += 1
-        ended = self.last_speech_end or time.monotonic()
+        ended = self.last_speech_end or self.last_final_transcript_at or time.monotonic()
         self.turn_task = asyncio.create_task(
             self._handle_turn(
                 " ".join(f.text.strip() for f in self.fragments),
@@ -392,6 +395,7 @@ class InterviewController(FrameProcessor):
                 self.current_task_id,
                 speech_started=self.last_speech_start or ended,
                 speech_ended=ended,
+                transcript_final_at=self.last_final_transcript_at,
             )
         )
 
@@ -423,6 +427,7 @@ class InterviewController(FrameProcessor):
         *,
         speech_started: float | None = None,
         speech_ended: float | None = None,
+        transcript_final_at: float | None = None,
     ) -> None:
         stage_before = self.flow.stage
         if stage_before == Stage.CONSENT and not self.flow.consent_disclosure_delivered:
@@ -435,7 +440,12 @@ class InterviewController(FrameProcessor):
         speech_ended = speech_ended or started
         self.pending_response_start = started
         llm_started = time.monotonic()
-        self.pending_stt_ms = round((llm_started - started) * 1000)
+        stt_final_offset_ms = (
+            round((transcript_final_at - speech_ended) * 1000)
+            if transcript_final_at is not None and speech_ended is not None
+            else None
+        )
+        llm_dispatch_ms = round((llm_started - started) * 1000)
         previous_history = list(self.history)
         language = str(frame.language or "unknown")
         try:
@@ -621,7 +631,13 @@ class InterviewController(FrameProcessor):
                     "response_kind": "dynamic",
                     "clock_source": "server_monotonic_proxy",
                     "stage_offsets_ms": {
-                        "speech_end_to_final_transcript_ms": self.pending_stt_ms,
+                        "transcript_final_vs_vad_stop_ms": stt_final_offset_ms,
+                        "vad_stop_to_llm_start_ms": llm_dispatch_ms,
+                        "transcript_final_to_llm_start_ms": (
+                            round((llm_started - transcript_final_at) * 1000)
+                            if transcript_final_at is not None
+                            else None
+                        ),
                         "llm_ms": llm_ms,
                         "hold_ms": max(0, round((time.monotonic() - llm_started) * 1000) - llm_ms),
                     },
