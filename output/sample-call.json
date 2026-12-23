@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "call_id": "9242673a-8ce3-48d1-a908-4e982d6980ce",
+  "call_id": "cd39e2c7-7ccb-4164-8b02-0a5dc6d9e1a8",
   "outcome": "completed",
   "study_version": "v1",
-  "started_at": "2026-12-23T23:05:06.798448+00:00",
-  "ended_at": "2026-12-23T23:06:05.981436+00:00",
+  "started_at": "2026-12-23T23:30:03.185186+00:00",
+  "ended_at": "2026-12-23T23:31:17.077911+00:00",
   "consent": true,
   "adult_confirmed": true,
   "models": {
@@ -15,133 +15,157 @@
   },
   "turns": [
     {
-      "turn_id": "2d2004d0-6b1c-4e97-aac8-dfc629f9c0d1",
+      "turn_id": "cfed3281-8117-405a-aafb-ff0ca47428b4",
       "question_id": "consent",
       "speaker": "agent",
-      "text": "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika lisolo ntango nyonso. Mongongo na yo ekobongolama na makomi, mpe AI ekotalela makomi yango. Ondimi kosangana mpe ete tósalela yango boye?",
+      "text": "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika lisolo ntango nyonso. Ba service ya libándá ekobongola mongongo na yo na makomi mpe AI ekotalela yango. Tokobomba makomi na ordinatɛrɛ oyo. Ondimi kosangana mpe ete tósalela yango boye?",
       "language": "ln",
-      "start_ms": 377,
-      "end_ms": 17597,
+      "start_ms": 448,
+      "end_ms": 22996,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "6e9bc9fa-b13e-433b-a0b6-e0a719506d1c",
+      "turn_id": "264d5281-08d2-4712-8a63-fbef97d28487",
       "question_id": "consent",
       "speaker": "participant",
       "text": "Eh, nandimi kosangana na lisolo oyo.",
       "language": "unknown",
-      "start_ms": 17768,
-      "end_ms": 20711,
+      "start_ms": 23172,
+      "end_ms": 25891,
       "interrupted": false,
       "delivery": "unknown",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "833ddcc1-277b-4b16-91a7-4956c3806d22",
+      "turn_id": "aaf5346a-6647-491e-acef-44a8b3566bed",
+      "question_id": "consent",
+      "speaker": "agent",
+      "text": "Ondimi kosangana mpe ete tósalela mongongo mpe makomi na yo ndenge nalobi?",
+      "language": "ln",
+      "start_ms": 27965,
+      "end_ms": 33516,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "6bc3e327-53b5-4743-8054-e4e54704d3ca",
+      "question_id": "consent",
+      "speaker": "participant",
+      "text": "Eh, nandimi. Nakoki kosangana.",
+      "language": "unknown",
+      "start_ms": 33690,
+      "end_ms": 36610,
+      "interrupted": false,
+      "delivery": "unknown",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "ec027d4c-4210-49c2-842c-973b12ae75af",
       "question_id": "age",
       "speaker": "agent",
       "text": "Matɔndi. Ozali na mbula zomi na mwambe to koleka?",
       "language": "ln",
-      "start_ms": 22852,
-      "end_ms": 27071,
+      "start_ms": 37561,
+      "end_ms": 41869,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "53e665d2-c8bf-451a-9dc4-23140b7f3930",
+      "turn_id": "98395846-c6a1-4d25-ab0d-1884a19af0fa",
       "question_id": "age",
       "speaker": "participant",
       "text": "Nazali na mbula 30.",
       "language": "unknown",
-      "start_ms": 27232,
-      "end_ms": 29690,
+      "start_ms": 42008,
+      "end_ms": 44251,
       "interrupted": false,
       "delivery": "unknown",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "a8a197e2-0eac-4681-9621-1337e69774fb",
+      "turn_id": "cb1fc6b3-aac0-4062-aba0-bf47f4931e0d",
       "question_id": "vaccine_perceptions",
       "speaker": "agent",
       "text": "Makanisi na yo ezali nini mpo na mangwele?",
       "language": "ln",
-      "start_ms": 30666,
-      "end_ms": 33941,
+      "start_ms": 45175,
+      "end_ms": 48412,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "f8dcffed-2f52-47c3-8d00-77bf23fbc6f9",
+      "turn_id": "9e8e7a74-0be0-422c-aef4-012ce5c10b22",
       "question_id": "vaccine_perceptions",
       "speaker": "participant",
       "text": "Nakanisi ete mangwele ebatelaka bana.",
       "language": "unknown",
-      "start_ms": 34111,
-      "end_ms": 37030,
+      "start_ms": 48571,
+      "end_ms": 51490,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "cf0552f4-b3e2-4b3b-9855-fcf9a28f82c9",
+      "turn_id": "5c5680e3-3362-464f-8c08-0e8713953b56",
       "question_id": "influences",
       "speaker": "agent",
       "text": "Nini omoná to oyoká oyo etindi yo okanisa bongo?",
       "language": "ln",
-      "start_ms": 38235,
-      "end_ms": 42533,
+      "start_ms": 52696,
+      "end_ms": 56912,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "0a768241-5afb-40eb-9dbf-38cc4e6e496c",
+      "turn_id": "a213822f-e42a-4a6c-bd44-ad97da020b33",
       "question_id": "influences",
       "speaker": "participant",
       "text": "Monganga na ngai alimbolaki yango epai na ngai.",
       "language": "unknown",
-      "start_ms": 42690,
-      "end_ms": 46111,
+      "start_ms": 57130,
+      "end_ms": 60650,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "3cc2d95c-5d6e-4145-86b1-3a2e2d19f95e",
+      "turn_id": "03222da2-6975-432d-99a2-435647defeda",
       "question_id": "additional_thoughts",
       "speaker": "agent",
       "text": "Olingi kobakisa likambo mosusu?",
       "language": "ln",
-      "start_ms": 46784,
-      "end_ms": 49349,
+      "start_ms": 61435,
+      "end_ms": 63911,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "a5c8358a-f51c-4f97-8b03-9cdb84b91a03",
+      "turn_id": "dfb9eab8-db35-433a-b0c8-731b68e908ee",
       "question_id": "additional_thoughts",
       "speaker": "participant",
       "text": "Nalingi koyeba makambo mingi koleka.",
       "language": "unknown",
-      "start_ms": 49529,
-      "end_ms": 52169,
+      "start_ms": 64087,
+      "end_ms": 66791,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
     },
     {
-      "turn_id": "f67e5c6f-de18-4714-b536-d744bddf72d9",
+      "turn_id": "b5a448f3-e925-4372-a225-be7c66d46e3e",
       "question_id": null,
       "speaker": "agent",
       "text": "Matɔndi mingi mpo na ntango na yo. Tikala malamu.",
       "language": "ln",
-      "start_ms": 52708,
-      "end_ms": 56855,
+      "start_ms": 67298,
+      "end_ms": 71533,
       "interrupted": false,
       "delivery": "complete",
       "corrects_turn_id": null
@@ -156,7 +180,7 @@
         "Thinks vaccines protect children"
       ],
       "evidence_turn_ids": [
-        "f8dcffed-2f52-47c3-8d00-77bf23fbc6f9"
+        "9e8e7a74-0be0-422c-aef4-012ce5c10b22"
       ]
     },
     {
@@ -164,10 +188,10 @@
       "status": "answered",
       "answer": "Monganga na ngai alimbolaki yango epai na ngai.",
       "themes": [
-        "Doctor explained it to them"
+        "Their doctor explained it to them"
       ],
       "evidence_turn_ids": [
-        "0a768241-5afb-40eb-9dbf-38cc4e6e496c"
+        "a213822f-e42a-4a6c-bd44-ad97da020b33"
       ]
     },
     {
@@ -175,75 +199,75 @@
       "status": "answered",
       "answer": "Nalingi koyeba makambo mingi koleka.",
       "themes": [
-        "Wants to know more"
+        "Wants to learn more"
       ],
       "evidence_turn_ids": [
-        "a5c8358a-f51c-4f97-8b03-9cdb84b91a03"
+        "dfb9eab8-db35-433a-b0c8-731b68e908ee"
       ]
     }
   ],
   "metrics": [
     {
-      "turn_id": "a8a197e2-0eac-4681-9621-1337e69774fb",
+      "turn_id": "cb1fc6b3-aac0-4062-aba0-bf47f4931e0d",
       "response_kind": "dynamic",
       "clock_source": "server_monotonic_proxy",
       "stage_offsets_ms": {
-        "transcript_final_vs_vad_stop_ms": 491,
-        "vad_stop_to_llm_start_ms": 492,
-        "transcript_final_to_llm_start_ms": 0,
-        "llm_ms": 483,
-        "hold_ms": 2,
-        "tts_first_audio_ms": 141
-      },
-      "response_ms": 1121,
-      "interruption_stop_ms": null,
-      "failure": null
-    },
-    {
-      "turn_id": "cf0552f4-b3e2-4b3b-9855-fcf9a28f82c9",
-      "response_kind": "dynamic",
-      "clock_source": "server_monotonic_proxy",
-      "stage_offsets_ms": {
-        "transcript_final_vs_vad_stop_ms": 263,
-        "vad_stop_to_llm_start_ms": 264,
-        "transcript_final_to_llm_start_ms": 0,
-        "llm_ms": 385,
-        "hold_ms": 556,
+        "transcript_final_vs_vad_stop_ms": 523,
+        "vad_stop_to_llm_start_ms": 523,
+        "transcript_final_to_llm_start_ms": 1,
+        "llm_ms": 401,
+        "hold_ms": 0,
         "tts_first_audio_ms": 148
       },
-      "response_ms": 1355,
+      "response_ms": 1076,
       "interruption_stop_ms": null,
       "failure": null
     },
     {
-      "turn_id": "3cc2d95c-5d6e-4145-86b1-3a2e2d19f95e",
+      "turn_id": "5c5680e3-3362-464f-8c08-0e8713953b56",
       "response_kind": "dynamic",
       "clock_source": "server_monotonic_proxy",
       "stage_offsets_ms": {
-        "transcript_final_vs_vad_stop_ms": 281,
-        "vad_stop_to_llm_start_ms": 281,
+        "transcript_final_vs_vad_stop_ms": 284,
+        "vad_stop_to_llm_start_ms": 284,
         "transcript_final_to_llm_start_ms": 0,
-        "llm_ms": 388,
-        "hold_ms": 4,
-        "tts_first_audio_ms": 144
+        "llm_ms": 517,
+        "hold_ms": 405,
+        "tts_first_audio_ms": 152
       },
-      "response_ms": 820,
+      "response_ms": 1360,
       "interruption_stop_ms": null,
       "failure": null
     },
     {
-      "turn_id": "f67e5c6f-de18-4714-b536-d744bddf72d9",
+      "turn_id": "03222da2-6975-432d-99a2-435647defeda",
       "response_kind": "dynamic",
       "clock_source": "server_monotonic_proxy",
       "stage_offsets_ms": {
-        "transcript_final_vs_vad_stop_ms": 286,
-        "vad_stop_to_llm_start_ms": 286,
+        "transcript_final_vs_vad_stop_ms": 283,
+        "vad_stop_to_llm_start_ms": 283,
         "transcript_final_to_llm_start_ms": 0,
-        "llm_ms": 245,
-        "hold_ms": 7,
-        "tts_first_audio_ms": 149
+        "llm_ms": 499,
+        "hold_ms": 3,
+        "tts_first_audio_ms": 145
       },
-      "response_ms": 691,
+      "response_ms": 931,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "b5a448f3-e925-4372-a225-be7c66d46e3e",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 301,
+        "vad_stop_to_llm_start_ms": 302,
+        "transcript_final_to_llm_start_ms": 0,
+        "llm_ms": 200,
+        "hold_ms": 5,
+        "tts_first_audio_ms": 152
+      },
+      "response_ms": 662,
       "interruption_stop_ms": null,
       "failure": null
     }
@@ -254,9 +278,9 @@
       "model": "gpt-6-luna",
       "request_kind": "classification",
       "unit": "uncached_input_tokens",
-      "quantity": 229,
+      "quantity": 258,
       "currency": "USD",
-      "cost": 2.29e-05,
+      "cost": 2.58e-05,
       "rate_per_1m_tokens": 0.1,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -290,9 +314,45 @@
       "model": "gpt-6-luna",
       "request_kind": "classification",
       "unit": "uncached_input_tokens",
-      "quantity": 228,
+      "quantity": 227,
       "currency": "USD",
-      "cost": 2.28e-05,
+      "cost": 2.27e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "cached_input_tokens",
+      "quantity": 0,
+      "currency": "USD",
+      "cost": 0.0,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "output_tokens",
+      "quantity": 5,
+      "currency": "USD",
+      "cost": 2.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "uncached_input_tokens",
+      "quantity": 241,
+      "currency": "USD",
+      "cost": 2.41e-05,
       "rate_per_1m_tokens": 0.1,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -326,9 +386,9 @@
       "model": "gpt-6-luna",
       "request_kind": "classification_primary",
       "unit": "uncached_input_tokens",
-      "quantity": 283,
+      "quantity": 297,
       "currency": "USD",
-      "cost": 2.83e-05,
+      "cost": 2.97e-05,
       "rate_per_1m_tokens": 0.1,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -360,11 +420,47 @@
     {
       "provider": "openai",
       "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 297,
+      "currency": "USD",
+      "cost": 2.97e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 0,
+      "currency": "USD",
+      "cost": 0.0,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 5,
+      "currency": "USD",
+      "cost": 2.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
       "request_kind": "classification_primary",
       "unit": "uncached_input_tokens",
-      "quantity": 275,
+      "quantity": 289,
       "currency": "USD",
-      "cost": 2.75e-05,
+      "cost": 2.89e-05,
       "rate_per_1m_tokens": 0.1,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -385,6 +481,42 @@
       "provider": "openai",
       "model": "gpt-6-luna",
       "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 5,
+      "currency": "USD",
+      "cost": 2.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 289,
+      "currency": "USD",
+      "cost": 2.89e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 0,
+      "currency": "USD",
+      "cost": 0.0,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
       "unit": "output_tokens",
       "quantity": 5,
       "currency": "USD",
@@ -398,9 +530,9 @@
       "model": "gpt-6-luna",
       "request_kind": "classification",
       "unit": "uncached_input_tokens",
-      "quantity": 304,
+      "quantity": 318,
       "currency": "USD",
-      "cost": 3.04e-05,
+      "cost": 3.18e-05,
       "rate_per_1m_tokens": 0.1,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -434,9 +566,9 @@
       "model": "gpt-6-luna",
       "request_kind": "extraction",
       "unit": "uncached_input_tokens",
-      "quantity": 674,
+      "quantity": 688,
       "currency": "USD",
-      "cost": 6.74e-05,
+      "cost": 6.88e-05,
       "rate_per_1m_tokens": 0.1,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -458,9 +590,9 @@
       "model": "gpt-6-luna",
       "request_kind": "extraction",
       "unit": "output_tokens",
-      "quantity": 213,
+      "quantity": 207,
       "currency": "USD",
-      "cost": 0.0001065,
+      "cost": 0.0001035,
       "rate_per_1m_tokens": 0.5,
       "basis": "openai_standard_short_context_list_price_estimate",
       "pricing_source": "https://platform.openai.com/pricing/"
@@ -469,9 +601,9 @@
       "provider": "elevenlabs",
       "model": "eleven_v4_turbo",
       "unit": "characters_submitted",
-      "quantity": 432,
+      "quantity": 554,
       "currency": "USD",
-      "cost": 0.01728,
+      "cost": 0.02216,
       "rate_per_1000_characters": 0.04,
       "basis": "public_list_price_estimate",
       "pricing_source": "https://elevenlabs.io/pricing/api"
@@ -480,9 +612,9 @@
       "provider": "elevenlabs",
       "model": "scribe_v3_live",
       "unit": "session_seconds",
-      "quantity": 59.183,
+      "quantity": 73.892,
       "currency": "USD",
-      "cost": 0.004439,
+      "cost": 0.005542,
       "rate_per_hour": 0.27,
       "basis": "public_list_price_estimate",
       "pricing_source": "https://elevenlabs.io/pricing/api"
