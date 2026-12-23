@@ -4,10 +4,10 @@ A local Python and Pipecat agent conducts a short interview about vaccine percep
 
 ## Run locally
 
-You need Docker with Compose and API access to Gladia live transcription, OpenAI Responses and ElevenLabs text-to-dialogue. The app runs locally. Both the browser and synthetic calls use paid APIs.
+You need Docker with Compose and API access to Gladia or ElevenLabs live transcription, OpenAI Responses and ElevenLabs text-to-dialogue. The app runs locally. Both the browser and synthetic calls use paid APIs.
 
 1. From the repository root, run `cp .env.example .env`.
-2. Set `GLADIA_API_KEY`, `OPENAI_API_KEY` and `ELEVENLABS_API_KEY` in `.env`. The defaults use `solaria-1`, `gpt-6-luna` and `eleven_v4_turbo`. Check that your accounts have access to these models and the configured `ELEVENLABS_VOICE_ID`. Replace the voice ID if needed.
+2. Set `OPENAI_API_KEY` and `ELEVENLABS_API_KEY` in `.env`, plus `GLADIA_API_KEY` when using the default STT provider. The ElevenLabs API key needs Speech to Text access for Scribe v3 Live. Gladia `solaria-1` is the default; set `STT_PROVIDER=elevenlabs` to use Scribe v3 Live with Lingala/French switching, turn prediction and domain keyterms. The app also uses `gpt-6-luna` and `eleven_v4_turbo`. Check that your accounts have access to the selected models and configured `ELEVENLABS_VOICE_ID`.
 3. Run `docker compose up --build` and wait for the server to start.
 4. Choose the [synthetic check](#verify-without-a-microphone) below or open [the Pipecat client](http://localhost:7860/client/). For a browser call, allow microphone access and connect. Use headphones. If the browser connects without audio, use the synthetic check inside Docker. To test interruption, speak while the agent is asking a follow-up.
 
@@ -35,6 +35,6 @@ For a Lingala-only caller, run `docker compose exec -T -e GLADIA_LINGALA_ONLY=1 
 
 ## Design and limitations
 
-Python enforces consent, adult eligibility, interview order and withdrawal. Pipecat connects Gladia real-time speech recognition, GPT-6 Luna turn decisions and ElevenLabs speech output. Silero VAD detects speech onset. Calls write a structured JSON record and do not save audio.
+Python enforces consent, adult eligibility, interview order and withdrawal. Pipecat connects the selected real-time STT provider, GPT-6 Luna turn decisions and ElevenLabs speech output. Silero VAD detects speech onset. Calls write a structured JSON record and do not save audio.
 
-The caller in the verification harness is synthetic. Audio is generated again on each run, so transcript comparisons between runs are not controlled. Synthetic output has not been reviewed by a Lingala speaker, and the transcripts and extracted themes do not establish Lingala quality. Gladia startup and WebSocket sessions retry transient connection errors. A persistent provider outage can still leave a call incomplete.
+The caller in the verification harness is synthetic. Audio is generated again on each run, so transcript comparisons between runs are not controlled. Synthetic output has not been reviewed by a Lingala speaker, and the transcripts and extracted themes do not establish Lingala quality. Gladia retries transient session failures. ElevenLabs reconnects after WebSocket drops, but audio sent while disconnected is dropped. A persistent provider outage can still leave a call incomplete.

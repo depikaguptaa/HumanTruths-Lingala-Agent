@@ -43,6 +43,10 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.run import main
 from pipecat.runner.types import RunnerArguments, SmallWebRTCRunnerArguments
 from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
+from pipecat.services.elevenlabs.stt import (
+    CommitStrategy,
+    ElevenLabsRealtimeSTTService,
+)
 from pipecat.services.gladia.config import LanguageConfig
 from pipecat.services.gladia.stt import GladiaSTTService
 from pipecat.transports.base_transport import TransportParams
@@ -51,6 +55,13 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from .flow import InterviewFlow, Stage
 from .llm import LunaInterviewer
 from .records import CallRecord, utc_now
+from .stt_config import (
+    append_scribe_live_options,
+    configured_stt_model,
+    configured_stt_provider,
+    elevenlabs_keyterms,
+    estimate_stt_usage,
+)
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("humantruths")
@@ -193,6 +204,11 @@ class InterviewController(FrameProcessor):
             logger.error("Speech recognition processor reported an error")
             self.flow.stage = Stage.CLOSED
             self.flow.outcome = "incomplete"
+            self.cancel_preview()
+            self.cancel_quiet()
+            if self.turn_task and self.turn_task is not asyncio.current_task():
+                self.turn_task.cancel()
+                await asyncio.gather(self.turn_task, return_exceptions=True)
             await self._close("incomplete", error="stt")
             await self.push_frame(frame, direction)
             await self._stop_pipeline()
@@ -783,17 +799,7 @@ class InterviewController(FrameProcessor):
             }
         )
         audio_seconds = max(0.0, time.monotonic() - self.session_started)
-        usage.append(
-            {
-                "provider": "gladia",
-                "model": os.getenv("GLADIA_MODEL", "solaria-1"),
-                "unit": "session_seconds",
-                "quantity": round(audio_seconds, 3),
-                "currency": "EUR",
-                "cost": round(audio_seconds * 0.43 / 3600, 6),
-                "basis": "estimated_from_published_rate",
-            }
-        )
+        usage.append(estimate_stt_usage(audio_seconds))
         return usage
 
     def observe_audio(self) -> None:
@@ -977,6 +983,13 @@ class TimedVAD(VADProcessor):
                 logger.info("Timing decoded_end %.3f", self.last_signal)
                 self.last_signal = None
         await super().process_frame(frame, direction)
+
+
+class MultilingualScribeLiveSTTService(ElevenLabsRealtimeSTTService):
+    """Pipecat ElevenLabs STT with Scribe v3 Live's mid-turn language switching."""
+
+    async def _websocket_connect(self, uri: str, **kwargs):
+        return await super()._websocket_connect(append_scribe_live_options(uri), **kwargs)
 
 
 class LiveRecognition(GladiaSTTService):
@@ -1282,22 +1295,43 @@ def recognition_languages():
     return LanguageConfig(languages=["ln", "fr"], code_switching=True)
 
 
-async def run_interview(transport, *, on_stage=None):
-    """Run the same interview with WebRTC or the local PCM verification transport."""
-    vad = TimedVAD(vad_analyzer=interview_vad())
-    stt = LiveRecognition(
+def build_stt_service():
+    """Build the selected live STT with provider-specific low-latency settings."""
+    if configured_stt_provider() == "elevenlabs":
+        return MultilingualScribeLiveSTTService(
+            api_key=os.environ["ELEVENLABS_API_KEY"],
+            sample_rate=16000,
+            should_interrupt=False,
+            commit_strategy=CommitStrategy.TURN_PREDICTION,
+            settings=ElevenLabsRealtimeSTTService.Settings(
+                model=configured_stt_model(),
+                language="lin",
+                secondary_languages=["fra"],
+                keyterms=elevenlabs_keyterms(),
+                vad_silence_threshold_secs=1.5,
+                end_of_turn_threshold=0.9,
+                min_speech_duration_ms=100,
+            ),
+        )
+    return LiveRecognition(
         api_key=os.environ["GLADIA_API_KEY"],
         url=os.getenv("GLADIA_URL", "https://eu.api.gladia.io/v2/live"),
         sample_rate=16000,
         channels=1,
         should_interrupt=False,
         settings=GladiaSTTService.Settings(
-            model=os.getenv("GLADIA_MODEL", "solaria-1"),
+            model=configured_stt_model(),
             language_config=recognition_languages(),
             enable_vad=False,
             endpointing=0.12,
         ),
     )
+
+
+async def run_interview(transport, *, on_stage=None):
+    """Run the same interview with WebRTC or the local PCM verification transport."""
+    vad = TimedVAD(vad_analyzer=interview_vad())
+    stt = build_stt_service()
     luna = LunaInterviewer(
         api_key=os.environ["OPENAI_API_KEY"],
         model=os.getenv("OPENAI_MODEL", "gpt-6-luna"),

@@ -10,7 +10,8 @@
   "models": {
     "stt": "solaria-1",
     "llm": "gpt-6-luna",
-    "tts": "eleven_v4_turbo"
+    "tts": "eleven_v4_turbo",
+    "stt_provider": "gladia"
   },
   "turns": [
     {

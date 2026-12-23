@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pipecat.frames.frames import (
+    ErrorFrame,
     StartFrame,
     TranscriptionFrame,
     VADUserStartedSpeakingFrame,
@@ -333,6 +334,29 @@ async def test_wait_for_media_and_recognition(tmp_path):
     await asyncio.wait_for(controller.luna.opening_started.wait(), 1)
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_stt_error_cancels_pending_consent_prompt(tmp_path, monkeypatch):
+    async def ignore(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", ignore)
+    luna = SlowOpeningLuna()
+    controller = InterviewController(luna, tmp_path)
+    controller.push_frame = AsyncMock()
+    controller._speak = AsyncMock()
+    controller.turn_task = asyncio.create_task(controller._start_consent())
+    await asyncio.wait_for(luna.opening_started.wait(), 1)
+
+    await controller.process_frame(ErrorFrame("STT unavailable"), FrameDirection.DOWNSTREAM)
+
+    assert controller.flow.stage == Stage.CLOSED
+    assert controller.flow.outcome == "incomplete"
+    controller._speak.assert_not_awaited()
+    assert controller.turn_task.cancelled()
+    payload = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert payload["outcome"] == "incomplete"
+    assert "turns" not in payload
 
 
 async def test_final_fragments_wait_for_speech_end(tmp_path, monkeypatch):

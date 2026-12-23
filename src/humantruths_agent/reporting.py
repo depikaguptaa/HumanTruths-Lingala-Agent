@@ -63,7 +63,7 @@ def summarize_costs(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                 raise ValueError("usage entry cost must be numeric") from error
             if not cost.is_finite() or cost < 0:
                 raise ValueError("usage entry cost must be finite and non-negative")
-            if provider == "gladia" and item.get("unit") == "session_seconds":
+            if item.get("unit") == "session_seconds":
                 try:
                     duration = Decimal(str(item.get("quantity")))
                 except InvalidOperation as error:

@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .stt_config import stt_identity
+
 
 def utc_now() -> str:
     return datetime.now(UTC).isoformat()
@@ -91,7 +93,8 @@ class CallRecord:
             "consent": True,
             "adult_confirmed": True,
             "models": {
-                "stt": os.getenv("GLADIA_MODEL", "solaria-1"),
+                "stt": stt_identity()[1],
+                "stt_provider": stt_identity()[0],
                 "llm": os.getenv("OPENAI_MODEL", "gpt-6-luna"),
                 "tts": os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
             },
@@ -138,7 +141,8 @@ class CallRecord:
             "consent": True,
             "adult_confirmed": True,
             "models": {
-                "stt": os.getenv("GLADIA_MODEL", "solaria-1"),
+                "stt": stt_identity()[1],
+                "stt_provider": stt_identity()[0],
                 "llm": os.getenv("OPENAI_MODEL", "gpt-6-luna"),
                 "tts": os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
             },
