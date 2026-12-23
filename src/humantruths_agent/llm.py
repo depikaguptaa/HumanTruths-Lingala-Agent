@@ -343,8 +343,11 @@ class LunaInterviewer:
                         "can supplement earlier evidence. Cite every supporting participant "
                         "turn for that question, including the final answer. Ignore superseded "
                         "claims after a correction. Never invent a name from garbled speech. "
-                        "If the meaning remains ambiguous use unclear with empty themes. "
-                        "Return exact source turn IDs. The application will set "
+                        "When surrounding Lingala ASR is garbled, retain a clearly recognized "
+                        "French topic phrase as a narrow theme without expanding its meaning. "
+                        "Represent a question as a question, not as a belief or fear. Leave "
+                        "unsupported attitude and intent unstated. If no topic is clear, use "
+                        "unclear with empty themes. Return exact source turn IDs. The app sets "
                         "answer text and status from its own state."
                     ),
                 },
