@@ -35,9 +35,14 @@ def test_scribe_url_does_not_add_short_turn_commit_without_turn_prediction():
 
 
 async def test_scribe_service_sends_lingala_primary_language(monkeypatch):
+    from humantruths_agent.bot import interview_vad
+
     captured = {}
 
     async def capture_uri(self, uri, **kwargs):
+        if not captured:
+            captured["attempted"] = True
+            raise ConnectionResetError()
         captured["query"] = parse_qs(urlsplit(uri).query)
         return None
 
@@ -46,6 +51,7 @@ async def test_scribe_service_sends_lingala_primary_language(monkeypatch):
     monkeypatch.setattr(ElevenLabsRealtimeSTTService, "_websocket_connect", capture_uri)
     service = build_stt_service()
 
+    assert interview_vad()._params.stop_secs == 0.36
     await service._websocket_connect(
         "wss://api.elevenlabs.io/v1/speech-to-text/realtime?"
         "model_id=scribe_v3_live&secondary_languages=fra&commit_strategy=turn_prediction"

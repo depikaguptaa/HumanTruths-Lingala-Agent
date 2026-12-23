@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import ssl
 import time
 from array import array
 from dataclasses import dataclass
@@ -1051,7 +1052,16 @@ class MultilingualScribeLiveSTTService(ElevenLabsRealtimeSTTService):
     """Pipecat ElevenLabs STT with Scribe v3 Live's mid-turn language switching."""
 
     async def _websocket_connect(self, uri: str, **kwargs):
-        return await super()._websocket_connect(append_scribe_live_options(uri), **kwargs)
+        uri = append_scribe_live_options(uri)
+        for attempt in range(3):
+            try:
+                return await super()._websocket_connect(uri, **kwargs)
+            except ssl.SSLCertVerificationError:
+                raise
+            except (ssl.SSLError, ConnectionResetError, TimeoutError):
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.1 * (attempt + 1))
 
 
 class LiveRecognition(GladiaSTTService):
@@ -1403,7 +1413,7 @@ def interview_vad():
     return SileroVADAnalyzer(
         params=VADParams(
             start_secs=0.032,
-            stop_secs=TURN_SILENCE_SECONDS,
+            stop_secs=0.36 if configured_stt_provider() == "elevenlabs" else TURN_SILENCE_SECONDS,
             min_volume=0.38,
             confidence=0.65,
         )
