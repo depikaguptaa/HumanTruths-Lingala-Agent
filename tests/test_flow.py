@@ -1,0 +1,140 @@
+from humantruths_agent.flow import InterviewFlow, Stage
+
+
+def test_consent_must_precede_age_and_interview() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    transition = flow.transition("adult", "I am an adult")
+    assert transition.current == Stage.CONSENT
+    assert not transition.persist
+
+    consent = flow.transition("consent_yes", "Yes, I agree")
+    assert consent.current == Stage.AGE
+
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    transition = flow.transition("consent_yes", "Yes, I agree")
+    assert transition.current == Stage.AGE
+    assert not transition.persist
+
+    transition = flow.transition("adult", "I am 18")
+    assert transition.current == Stage.OPENING
+    assert transition.persist
+    assert flow.adult_confirmed is True
+
+
+def test_consent_cannot_advance_before_disclosure_delivery() -> None:
+    flow = InterviewFlow()
+
+    transition = flow.transition("consent_yes", "Yes")
+
+    assert transition.current == Stage.CLOSED
+    assert transition.outcome == "unconfirmed"
+    assert flow.consent_confirmed is False
+
+
+def test_decline_and_underage_do_not_persist_transcript() -> None:
+    declined = InterviewFlow()
+    declined.mark_consent_disclosure_delivered()
+    declined.transition("consent_no", "No")
+    assert declined.outcome == "declined"
+
+    ineligible = InterviewFlow()
+    ineligible.mark_consent_disclosure_delivered()
+    ineligible.transition("consent_yes", "Yes")
+    transition = ineligible.transition("minor", "I am 17")
+    assert transition.outcome == "ineligible"
+    assert not transition.persist
+
+
+def test_unclear_gate_closes_after_one_clarification() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    first = flow.transition("unclear", "Maybe")
+    assert first.current == Stage.CONSENT
+    assert first.question_id == "consent"
+    second = flow.transition("unclear", "I do not know")
+    assert second.current == Stage.CLOSED
+    assert second.outcome == "unconfirmed"
+
+
+def test_unclear_follow_up_keeps_question_id_for_final_answer() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "Yes")
+    flow.transition("adult", "I am 24")
+
+    first = flow.transition("unclear", "I am not sure what you mean")
+
+    assert first.current == Stage.OPENING
+    assert first.question_id == "vaccine_perceptions"
+    flow.transition("unclear", "Still unclear")
+    assert flow.stage == Stage.FINAL_QUESTION
+    assert flow.answer_status["vaccine_perceptions"] == "unclear"
+
+
+def test_interview_allows_one_followup_and_warm_close() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "Yes")
+    flow.transition("adult", "I am 24")
+    flow.transition("answer", "My family told me about vaccines")
+    assert flow.stage == Stage.FOLLOW_UP
+    assert flow.answer_status["vaccine_perceptions"] == "answered"
+    flow.transition("answer", "I trust my family")
+    assert flow.stage == Stage.FINAL_QUESTION
+    final = flow.transition("skip", "Skip")
+    assert final.outcome == "completed"
+    assert flow.stage == Stage.CLOSED
+    assert flow.answer_status["additional_thoughts"] == "skipped"
+
+
+def test_stop_is_immediate() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "Yes")
+    flow.transition("adult", "I am 25")
+    transition = flow.transition("stop", "Please stop")
+    assert transition.outcome == "withdrawn"
+    assert transition.current == Stage.CLOSED
+
+
+def test_stop_after_consent_is_recorded_as_withdrawal() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "Yes")
+    transition = flow.transition("stop", "I changed my mind")
+    assert transition.outcome == "withdrawn"
+
+
+def test_adult_gate_can_capture_a_clear_early_answer() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "Yes")
+    transition = flow.transition(
+        "adult",
+        "I am 24 and my family experience shaped my view of vaccines.",
+        early_answer=True,
+    )
+    assert transition.current == Stage.FOLLOW_UP
+    assert transition.question_id == "influences"
+    assert flow.answers["vaccine_perceptions"].startswith("I am 24")
+
+
+def test_correction_to_an_earlier_answer_keeps_the_current_question_open() -> None:
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "Yes")
+    flow.transition("adult", "I am 24")
+    flow.transition("answer", "My family shaped my view.")
+
+    transition = flow.transition(
+        "correction",
+        "Actually, my neighbors shaped my view.",
+        correction_question_id="vaccine_perceptions",
+    )
+
+    assert transition.current == Stage.FOLLOW_UP
+    assert transition.question_id == "influences"
+    assert flow.answers["vaccine_perceptions"] == "Actually, my neighbors shaped my view."
+    assert flow.answer_status["vaccine_perceptions"] == "answered"
