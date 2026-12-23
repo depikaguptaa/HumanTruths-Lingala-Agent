@@ -133,7 +133,7 @@ class OutputMeter:
         if seq is None:
             raise RuntimeError("Remote media closed before the segment finished")
         print(f"segment {seq}, {label}, {elapsed:.2f}s total / {voiced:.2f}s voiced")
-        return seq
+        return seq, elapsed
 
 
 def latest(folder, before):
@@ -183,10 +183,25 @@ async def call(case, clips, folder, before, port):
 
 
 async def interact(case, clips, folder, before, caller, meter):
-    await meter.next_segment("greeting", 40)
+    if case == "noise":
+        async with asyncio.timeout(35):
+            while not meter.in_speech:
+                await asyncio.sleep(0.02)
+        await asyncio.sleep(0.5)
+        noise = np.random.default_rng(42).normal(0, 500, RATE // 2).astype("<i2")
+        await caller.play_pcm(noise.tobytes(), "noise")
+    _, greeting = await meter.next_segment("greeting", 40)
+    if case == "noise":
+        print("noise_probe", greeting)
+        if greeting < 5:
+            raise RuntimeError("noise cut off disclosure")
     turns = ["consent", "adult", "answer", "why", "last"]
     if case in {"trust", "fear"}:
         turns[2] = case
+    if case == "uncertain":
+        turns = ["uncertain", "uncertain"]
+    if case == "conflict":
+        turns = ["consent", "conflict", "conflict"]
     if case == "decline":
         turns = ["decline"]
     if case == "minor":
@@ -199,9 +214,9 @@ async def interact(case, clips, folder, before, caller, meter):
         if not turns:
             break
         label = turns.pop(0)
-        if label == "answer" and case == "interrupt":
+        if label == "answer" and case in ("interrupt", "double"):
             label = "mixed"
-        if label == "answer" and case == "pause":
+        if label == "answer" and case in ("pause", "shortpause"):
             label = "opinion"
         prior = meter.sequence
         if label == "repeat":
@@ -213,7 +228,9 @@ async def interact(case, clips, folder, before, caller, meter):
             }.get(case, "answer")
         pcm = clips[label]
         if label == "opinion":
-            pcm += bytes(76800) + clips["extra"]
+            pcm += bytes(38400 if case == "shortpause" else 76800) + clips["extra"]
+        if case == "noise" and label == "why":
+            pcm = (np.frombuffer(pcm, dtype="<i2") * 0.22).astype("<i2").tobytes()
         await caller.play_pcm(pcm, label)
         print("stimulus", label, getattr(caller, "first_input", None), caller.last_input)
         if not caller.last_input:
@@ -232,7 +249,7 @@ async def interact(case, clips, folder, before, caller, meter):
             raise RuntimeError("premature reply")
         print("peer_start", start)
         print(label, "peer_ms", round((start - caller.last_input) * 1000))
-        barging = label == "mixed"
+        barging = label == "mixed" or (case == "double" and label == "why")
         if barging:
             await asyncio.sleep(0.35)
         else:
@@ -360,7 +377,21 @@ async def main():
     parser.add_argument(
         "cases",
         nargs="+",
-        choices=["trust", "fear", "normal", "interrupt", "pause", "decline", "minor", "withdraw"],
+        choices=[
+            "uncertain",
+            "conflict",
+            "noise",
+            "double",
+            "shortpause",
+            "trust",
+            "fear",
+            "normal",
+            "interrupt",
+            "pause",
+            "decline",
+            "minor",
+            "withdraw",
+        ],
     )
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--pcm", action="store_true")
@@ -378,6 +409,8 @@ async def main():
         "mixed": ("Nazali na mituna sur les effets secondaires.", "ln"),
         "opinion": ("Nakanisi ete mangwele ezali na ntina.", "ln"),
         "extra": ("Mpo na bana na ngai.", "ln"),
+        "uncertain": ("Peut-être, je ne suis pas sûr de vouloir participer.", "fr"),
+        "conflict": ("J’ai dix-huit ans, enfin non, je ne suis pas sûr.", "fr"),
         "minor": ("Non, j’ai quinze ans.", "fr"),
         "decline": ("Non, je refuse de participer.", "fr"),
         "withdraw": ("Arrêtez cet entretien, je retire mon consentement.", "fr"),
@@ -390,27 +423,34 @@ async def main():
     load_dotenv(".env")
     clips = {}
     async with httpx.AsyncClient(timeout=25) as client:
-        full = bool(set(args.cases) & {"normal", "interrupt", "pause", "trust", "fear"})
+        selected = set(args.cases)
+        if "double" in selected:
+            selected.add("interrupt")
+        if "shortpause" in selected:
+            selected.add("pause")
+        full = bool(selected & {"normal", "interrupt", "pause", "trust", "fear", "noise"})
         for name, pair in texts.items():
+            if name in {"uncertain", "conflict"} and name not in selected:
+                continue
             if (
                 name in {"trust", "fear", "remixed", "reopinion"}
-                and {"remixed": "interrupt", "reopinion": "pause"}.get(name, name) not in args.cases
+                and {"remixed": "interrupt", "reopinion": "pause"}.get(name, name) not in selected
             ):
                 continue
             if (
                 name in ("mixed", "opinion")
-                and {"mixed": "interrupt", "opinion": "pause"}[name] not in args.cases
+                and {"mixed": "interrupt", "opinion": "pause"}[name] not in selected
             ):
                 continue
             if not full and name in {"answer", "why", "last", "repeat"}:
                 continue
-            if name == "adult" and not full and "withdraw" not in args.cases:
+            if name == "adult" and not full and "withdraw" not in selected:
                 continue
             if name == "consent" and set(args.cases) == {"decline"}:
                 continue
             if (
                 name in ("extra", "minor", "decline", "withdraw")
-                and ("pause" if name == "extra" else name) not in args.cases
+                and ("pause" if name == "extra" else name) not in selected
             ):
                 continue
             clips[name] = await synthesize_caller_audio(client, os.environ, *pair)
@@ -432,9 +472,13 @@ async def main():
 
         record = latest(folder, before)
         print("finished", time.monotonic())
-        expected = {"minor": "ineligible", "decline": "declined", "withdraw": "withdrawn"}.get(
-            case, "completed"
-        )
+        expected = {
+            "uncertain": "unconfirmed",
+            "conflict": "unconfirmed",
+            "minor": "ineligible",
+            "decline": "declined",
+            "withdraw": "withdrawn",
+        }.get(case, "completed")
         usage = record.get("usage", [])
         print(
             record.get("call_id"),
@@ -452,7 +496,11 @@ async def main():
             or (expected != "completed" and record.get("turns"))
         ):
             failed.append(case)
-        if case == "interrupt" and not any(t.get("interrupted") for t in record.get("turns", [])):
+        if case in ("interrupt", "double") and sum(
+            bool(t.get("interrupted")) for t in record.get("turns", [])
+        ) < (2 if case == "double" else 1):
+            failed.append(case)
+        if case == "noise" and any(t.get("interrupted") for t in record.get("turns", [])):
             failed.append(case)
     if failed:
         raise SystemExit(f"Verification failed for {sorted(set(failed))}")

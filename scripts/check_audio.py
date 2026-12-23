@@ -7,8 +7,9 @@ from pathlib import Path
 
 import av
 import numpy as np
-from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.audio.vad.vad_analyzer import VADParams, VADState
+from pipecat.audio.vad.vad_analyzer import VADState
+
+from humantruths_agent.bot import interview_vad
 
 
 def resample_poly(x, up, down):
@@ -37,8 +38,8 @@ def variants(x):
     yield "lost_frames", x * mask[: len(x)]
 
 
-async def detect(x, start):
-    vad = SileroVADAnalyzer(params=VADParams(start_secs=start, stop_secs=0.2))
+async def detect(x):
+    vad = interview_vad()
     vad.set_sample_rate(16000)
     samples = np.pad(x.clip(-32768, 32767).astype("<i2"), (0, 16000))
     starts = []
@@ -65,9 +66,9 @@ async def main():
                 parser.error("Expected mono PCM16 WAV")
             raw = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(float)
             x = resample_poly(raw, 16000, wav.getframerate())
-        print(path.name, "first detection ms / speech starts (160ms then 96ms)")
+        print(path.name, "first detection ms / speech starts (runtime Silero)")
         for label, signal in variants(x):
-            traces = [await detect(signal, start) for start in (0.16, 0.096)]
+            traces = [await detect(signal)]
             print(label, [(t[0] if t else None, len(t)) for t in traces])
 
 

@@ -1241,13 +1241,15 @@ async def bot(runner_args: RunnerArguments) -> None:
     await run_interview(transport)
 
 
+def interview_vad():
+    return SileroVADAnalyzer(
+        params=VADParams(start_secs=0.032, stop_secs=0.128, min_volume=0.38, confidence=0.65)
+    )
+
+
 async def run_interview(transport):
     """Run the same interview with WebRTC or the local PCM verification transport."""
-    vad = TimedVAD(
-        vad_analyzer=SileroVADAnalyzer(
-            params=VADParams(start_secs=0.032, stop_secs=0.128, min_volume=0.38, confidence=0.65)
-        )
-    )
+    vad = TimedVAD(vad_analyzer=interview_vad())
     stt = LiveRecognition(
         api_key=os.environ["GLADIA_API_KEY"],
         url=os.getenv("GLADIA_URL", "https://eu.api.gladia.io/v2/live"),
