@@ -73,3 +73,21 @@ def test_unfinished_disclosure_blocks_every_intent():
         result = flow.transition(intent, "fictional", early_answer=True)
         assert result.outcome == "unconfirmed" and not result.persist
         assert not flow.consent_confirmed and not flow.answers
+
+
+async def test_cold_start_before_offer(monkeypatch):
+    import httpx
+
+    from scripts import check_webrtc
+
+    attempts = []
+
+    async def get(self, url):
+        attempts.append(url)
+        if len(attempts) == 1:
+            raise httpx.ReadError("startup")
+        return httpx.Response(200, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    await check_webrtc.wait_for_server(7860)
+    assert attempts == ["http://127.0.0.1:7860/client/"] * 2

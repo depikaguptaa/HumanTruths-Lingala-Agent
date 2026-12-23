@@ -143,6 +143,21 @@ def latest(folder, before):
     return json.loads(files.pop().read_text()) if files else {}
 
 
+async def wait_for_server(port):
+    # Probe before billing the caller. Retrying an offer could start two interviews.
+    async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
+        async with asyncio.timeout(35):
+            while True:
+                try:
+                    response = await client.get(f"http://127.0.0.1:{port}/client/")
+                    if response.status_code < 500:
+                        response.raise_for_status()
+                        return
+                except httpx.TransportError:
+                    pass
+                await asyncio.sleep(0.25)
+
+
 async def call(case, clips, folder, before, port):
 
     caller = CallerTrack()
@@ -157,29 +172,31 @@ async def call(case, clips, folder, before, port):
         if track.kind == "audio":
             output_task = asyncio.create_task(meter.consume(track))
 
-    async with httpx.AsyncClient(timeout=30) as client:
-        offer = await pc.createOffer()
-        await pc.setLocalDescription(offer)
-        response = await client.post(
-            f"http://127.0.0.1:{port}/api/offer",
-            json={
-                "sdp": pc.localDescription.sdp,
-                "type": pc.localDescription.type,
-                "request_data": {"synthetic_test": True, "persist_audio": False},
-            },
-        )
-        response.raise_for_status()
-        answer = response.json()
-        print("WebRTC offer accepted:", response.status_code)
-        await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+    try:
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+            offer = await pc.createOffer()
+            await pc.setLocalDescription(offer)
+            response = await client.post(
+                f"http://127.0.0.1:{port}/api/offer",
+                json={
+                    "sdp": pc.localDescription.sdp,
+                    "type": pc.localDescription.type,
+                    "request_data": {"synthetic_test": True, "persist_audio": False},
+                },
+            )
+            response.raise_for_status()
+            answer = response.json()
+            print("WebRTC offer accepted:", response.status_code)
+            await pc.setRemoteDescription(
+                RTCSessionDescription(sdp=answer["sdp"], type=answer["type"])
+            )
 
-        try:
-            await interact(case, clips, folder, before, caller, meter)
-        finally:
-            await pc.close()
-            if output_task:
-                output_task.cancel()
-                await asyncio.gather(output_task, return_exceptions=True)
+        await interact(case, clips, folder, before, caller, meter)
+    finally:
+        await pc.close()
+        if output_task:
+            output_task.cancel()
+            await asyncio.gather(output_task, return_exceptions=True)
 
 
 async def interact(case, clips, folder, before, caller, meter):
@@ -421,6 +438,8 @@ async def main():
     from dotenv import load_dotenv
 
     load_dotenv(".env")
+    if not args.pcm:
+        await wait_for_server(args.port)
     clips = {}
     async with httpx.AsyncClient(timeout=25) as client:
         selected = set(args.cases)
