@@ -1048,11 +1048,10 @@ class TimedVAD(VADProcessor):
         await super().process_frame(frame, direction)
 
 
-class MultilingualScribeLiveSTTService(ElevenLabsRealtimeSTTService):
-    """Pipecat ElevenLabs STT with Scribe v3 Live's mid-turn language switching."""
+class _RetryElevenLabsHandshake:
+    """Retry before any audio is sent, preserving Pipecat's connection checks."""
 
     async def _websocket_connect(self, uri: str, **kwargs):
-        uri = append_scribe_live_options(uri)
         for attempt in range(3):
             try:
                 return await super()._websocket_connect(uri, **kwargs)
@@ -1062,6 +1061,18 @@ class MultilingualScribeLiveSTTService(ElevenLabsRealtimeSTTService):
                 if attempt == 2:
                     raise
                 await asyncio.sleep(0.1 * (attempt + 1))
+
+
+class ResilientDialogueTTSService(_RetryElevenLabsHandshake, ElevenLabsDialogueTTSService):
+    """Use the same bounded handshake recovery for dialogue synthesis."""
+
+
+class MultilingualScribeLiveSTTService(_RetryElevenLabsHandshake, ElevenLabsRealtimeSTTService):
+    """Pipecat ElevenLabs STT with Scribe v3 Live's mid-turn language switching."""
+
+    async def _websocket_connect(self, uri: str, **kwargs):
+        uri = append_scribe_live_options(uri)
+        return await super()._websocket_connect(uri, **kwargs)
 
 
 class LiveRecognition(GladiaSTTService):
@@ -1470,7 +1481,7 @@ async def run_interview(transport, *, on_stage=None):
         luna,
         Path(os.getenv("OUTPUT_DIR", "output")),
     )
-    tts = ElevenLabsDialogueTTSService(
+    tts = ResilientDialogueTTSService(
         api_key=os.environ["ELEVENLABS_API_KEY"],
         settings=ElevenLabsDialogueTTSService.Settings(
             model=os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),

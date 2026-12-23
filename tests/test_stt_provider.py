@@ -133,3 +133,26 @@ def test_gladia_turn_silence_waits_through_brief_thinking_pause(monkeypatch):
     assert TURN_SILENCE_SECONDS == 0.5
     assert interview_vad()._params.stop_secs == 0.5
     assert service._settings.endpointing == 0.5
+
+
+async def test_dialogue_handshake_recovery(monkeypatch):
+    import ssl
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    from humantruths_agent.bot import ElevenLabsDialogueTTSService, ResilientDialogueTTSService
+
+    service = object.__new__(ResilientDialogueTTSService)
+    connect = AsyncMock(side_effect=[ssl.SSLError("record layer failure"), "connected"])
+    monkeypatch.setattr(ElevenLabsDialogueTTSService, "_websocket_connect", connect)
+    assert await service._websocket_connect("wss://example.test", max_size=42) == "connected"
+    assert connect.await_count == 2
+    connect.assert_awaited_with("wss://example.test", max_size=42)
+
+    for error, attempts in [(ssl.SSLCertVerificationError(), 1), (ConnectionResetError(), 3)]:
+        connect.reset_mock()
+        connect.side_effect = error
+        with pytest.raises(type(error)):
+            await service._websocket_connect("wss://example.test")
+        assert connect.await_count == attempts
