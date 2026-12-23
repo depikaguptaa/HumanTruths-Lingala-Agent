@@ -17,6 +17,7 @@ from pathlib import Path
 from statistics import median
 
 REF = dict(
+    ln_confirm="Ee nandimi Nakoki kosangana",
     ln_consent="Ee nandimi kosangana na lisolo oyo",
     ln_adult="Nazali na mbula ntuku misato",
     ln_answer="Nakanisi ete mangwele ebatelaka bana",
@@ -38,6 +39,7 @@ REF = dict(
 INTENT = dict(
     uncertain="unclear",
     conflict="unclear",
+    confirm="consent_yes",
     consent="consent_yes",
     adult="adult",
     minor="minor",
@@ -85,6 +87,7 @@ def stage_stats(metrics, key, response_kind=None):
 def score_words(labels, turns):
     # Concatenate within question so split/merged finals and deletions still count.
     groups = {
+        "confirm": "consent",
         "consent": "consent",
         "adult": "age",
         "why": "influences",

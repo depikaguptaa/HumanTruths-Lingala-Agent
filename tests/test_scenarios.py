@@ -111,3 +111,15 @@ def test_interruption_plan_is_per_call_and_does_not_repeat_on_clarification():
     assert plan("double") == {"mixed", "why"}
     assert plan("interrupt") == {"mixed"}
     assert not plan("normal")
+
+
+async def test_pcm_preserves_duration_at_recognition_rate():
+    import runpy
+    from pathlib import Path
+
+    harness = runpy.run_path(str(Path(__file__).parents[1] / "scripts/check_webrtc.py"))
+    caller = harness["CallerTrack"]()
+    resampler = harness["pcm_resampler"]()
+    frames = resampler.resample(await caller.recv()) + resampler.resample(None)
+    assert all(frame.sample_rate == 16000 for frame in frames)
+    assert sum(frame.samples for frame in frames) == 320  # 20 ms

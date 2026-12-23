@@ -1276,7 +1276,7 @@ def interview_vad():
     )
 
 
-async def run_interview(transport):
+async def run_interview(transport, *, on_stage=None):
     """Run the same interview with WebRTC or the local PCM verification transport."""
     vad = TimedVAD(vad_analyzer=interview_vad())
     stt = LiveRecognition(
@@ -1311,6 +1311,9 @@ async def run_interview(transport):
             language="ln",
         ),
     )
+    if on_stage is not None:
+        # In-process synthetic caller observes the question stage only.
+        on_stage(lambda: controller.flow.stage.value)
     controller.flush_output = lambda: flush_playback(transport)
     pipeline = Pipeline(
         [

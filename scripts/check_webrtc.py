@@ -10,7 +10,7 @@ from urllib.parse import quote
 import httpx
 import numpy as np
 from aiortc import MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
-from av import AudioFrame
+from av import AudioFrame, AudioResampler
 
 RATE = 48000
 SAMPLES = 960
@@ -203,7 +203,7 @@ def planned_interruptions(case):
     return {"interrupt": {"mixed"}, "double": {"mixed", "why"}}.get(case, set())
 
 
-async def interact(case, clips, folder, before, caller, meter):
+async def interact(case, clips, folder, before, caller, meter, stage=None):
     if case == "noise":
         async with asyncio.timeout(60):
             while not meter.in_speech:
@@ -279,6 +279,16 @@ async def interact(case, clips, folder, before, caller, meter):
             await asyncio.sleep(0.35)
         else:
             await meter.next_segment(label, 25)
+        if stage and label in {"ln_consent", "ln_confirm", "ln_adult"}:
+            current = stage()
+            if current == "closed":
+                break
+            if current == "consent":
+                turns = ["confirm", "adult", "answer", "why", "last"]
+                continue
+            if current == "age" and label == "ln_adult":
+                turns.insert(0, "adult")
+                continue
         if label in ("adult", "ln_adult") and not latest(folder, before):
             # No eligible checkpoint yet. Allow one separate age clarification.
             if age_repeated:
@@ -310,6 +320,10 @@ async def interact(case, clips, folder, before, caller, meter):
         if latest(folder, before).get("outcome") not in (None, "incomplete"):
             break
         await asyncio.sleep(1)
+
+
+def pcm_resampler():
+    return AudioResampler(format="s16", layout="mono", rate=16000)
 
 
 async def local_call(case, clips, folder, before):
@@ -360,6 +374,7 @@ async def local_call(case, clips, folder, before):
     transport = Local()
 
     async def transmit():
+        resampler = pcm_resampler()
         await ready.wait()
         await transport._call_event_handler("on_client_connected", None)
         while True:
@@ -368,14 +383,23 @@ async def local_call(case, clips, folder, before):
             if meter.in_speech and time.monotonic() - meter.last_voice >= 0.9:
                 meter.silence_frames = 44
                 await meter.observe(np.zeros(1))
-            await transport.source.push_audio_frame(
-                InputAudioRawFrame(audio.to_ndarray().tobytes(), RATE, 1)
-            )
+            # BaseInputTransport queues raw frames without resampling.
+            for frame in resampler.resample(audio):
+                await transport.source.push_audio_frame(
+                    InputAudioRawFrame(frame.to_ndarray().tobytes(), frame.sample_rate, 1)
+                )
 
-    task = asyncio.create_task(run_interview(transport))
+    def observe_stage(get_stage):
+        nonlocal stage
+        stage = get_stage
+
+    stage = None
+    task = asyncio.create_task(run_interview(transport, on_stage=observe_stage))
     tx = asyncio.create_task(transmit())
     try:
-        interaction = asyncio.create_task(interact(case, clips, folder, before, caller, meter))
+        interaction = asyncio.create_task(
+            interact(case, clips, folder, before, caller, meter, lambda: stage())
+        )
         done, _ = await asyncio.wait([task, interaction, tx], return_when=asyncio.FIRST_COMPLETED)
         if tx in done:
             await tx
@@ -422,6 +446,8 @@ async def main():
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--pcm", action="store_true")
     args = parser.parse_args()
+    if "lingala" in args.cases and not args.pcm:
+        parser.error("Use --pcm for Lingala-only calls so the caller can follow consent retries")
     texts = {
         "consent": ("Oui je consens à participer à cet entretien.", "fr"),
         "adult": ("J’ai trente ans.", "fr"),
@@ -444,6 +470,7 @@ async def main():
     if "lingala" in args.cases:
         texts.update(
             {
+                "ln_confirm": ("Ee, nandimi. Nakoki kosangana.", "ln"),
                 "ln_consent": ("Ee, nandimi kosangana na lisolo oyo.", "ln"),
                 "ln_adult": ("Nazali na mbula ntuku misato.", "ln"),
                 "ln_answer": ("Nakanisi ete mangwele ebatelaka bana.", "ln"),
