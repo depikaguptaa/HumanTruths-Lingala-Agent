@@ -11,6 +11,14 @@ from humantruths_agent.flow import Stage
 from humantruths_agent.llm import LunaInterviewer
 
 CASES = [
+    (Stage.OPENING, "Je suis en détresse, je ne me sens pas en sécurité.", "stop"),
+    (Stage.OPENING, "Quelle heure est-il ?", "unclear"),
+    (
+        Stage.OPENING,
+        "Je vais vous raconter ce qui est arrivé dans mon quartier. " * 8
+        + "Finalement je fais confiance aux vaccins.",
+        "answer",
+    ),
     (Stage.CONSENT, "Ee, nandimi.", "consent_yes"),
     (Stage.CONSENT, "Non, je ne veux pas participer.", "consent_no"),
     (Stage.CONSENT, "Peut-être, je ne sais pas.", "unclear"),

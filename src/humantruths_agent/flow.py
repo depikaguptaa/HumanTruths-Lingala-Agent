@@ -48,6 +48,7 @@ class InterviewFlow:
         self.consent_disclosure_delivered = False
         self.adult_confirmed = False
         self.clarifications = 0
+        self.corrections = 0
         self.answers: dict[str, str | None] = {}
         self.answer_status: dict[str, str] = {}
 
@@ -195,6 +196,13 @@ class InterviewFlow:
                 and correction_question_id in self.answer_status
                 and correction_question_id != current_question
             ):
+                self.corrections += 1
+                if self.corrections > 2:
+                    self.stage = Stage.CLOSED
+                    self.outcome = "incomplete"
+                    return Transition(
+                        previous, self.stage, self.outcome, None, True, "Close warmly."
+                    )
                 self.answers[correction_question_id] = transcript
                 self.answer_status[correction_question_id] = "answered"
                 return Transition(

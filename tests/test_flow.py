@@ -138,3 +138,13 @@ def test_correction_to_an_earlier_answer_keeps_the_current_question_open() -> No
     assert transition.question_id == "influences"
     assert flow.answers["vaccine_perceptions"] == "Actually, my neighbors shaped my view."
     assert flow.answer_status["vaccine_perceptions"] == "answered"
+
+
+def test_correction_loop_terminates_without_claiming_completion():
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    for intent in ("consent_yes", "adult", "answer"):
+        flow.transition(intent, "example")
+    for i in range(3):
+        flow.transition("correction", str(i), correction_question_id="vaccine_perceptions")
+    assert flow.stage == Stage.CLOSED and flow.outcome == "incomplete"

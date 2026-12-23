@@ -919,3 +919,27 @@ async def test_rate_limit_obeys_startup_budget(monkeypatch):
             await service._connect()
         assert mock.await_count == expected
     sleep.assert_awaited_once_with(2)
+
+
+async def test_silence_reminds_then_closes_without_consent(tmp_path):
+    c = InterviewController(UncalledLuna(), tmp_path)
+    c.flow.mark_consent_disclosure_delivered()
+    spoken = []
+
+    async def push(frame, direction):
+        spoken.append(frame.text)
+        c.observe_tts_stopped()
+
+    c.push_frame = push
+    await c.on_quiet(0)
+    assert c.flow.stage == Stage.CONSENT
+    await c.on_quiet(0)
+    assert len(spoken) == 2 and c.flow.outcome == "unconfirmed"
+    assert not c.flow.consent_confirmed
+
+
+async def test_pause_does_not_reprompt_during_speech(tmp_path):
+    c = InterviewController(UncalledLuna(), tmp_path)
+    c.speaking = True
+    await c.on_quiet(0)
+    assert not c.reminded

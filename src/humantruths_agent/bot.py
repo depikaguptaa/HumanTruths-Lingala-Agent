@@ -128,7 +128,56 @@ class InterviewController(FrameProcessor):
         self.playback = None
         self.runner_task: PipelineTask | None = None
         self.pipeline_stop_requested = False
+        self.quiet_task = None
+        self.reminded = False
         self.media_ready: asyncio.Event | None = None
+
+    def cancel_quiet(self):
+        if self.quiet_task and self.quiet_task is not asyncio.current_task():
+            self.quiet_task.cancel()
+        self.quiet_task = None
+
+    def arm_quiet(self):
+        self.cancel_quiet()
+        if self.runner_task and not self.speaking and self.flow.stage != Stage.CLOSED:
+            self.quiet_task = asyncio.create_task(self.on_quiet())
+
+    async def on_quiet(self, delay=10):
+        await asyncio.sleep(delay)
+        if (
+            self.speaking
+            or self.agent_tts_active
+            or self.fragments
+            or self.flow.stage == Stage.CLOSED
+        ):
+            return
+        closing = self.reminded or not self.flow.consent_disclosure_delivered
+        self.reminded = True
+        if closing:
+            self.flow.stage = Stage.CLOSED
+            self.flow.outcome = "incomplete" if self.flow.adult_confirmed else "unconfirmed"
+            text = "Matɔndi mpo na ntango na yo. Tikala malamu."
+        elif self.flow.adult_confirmed:
+            text = "Nazali koyoka yo. Okoki kozwa ntango to koleka motuna oyo."
+        else:
+            text = "Ozali wana? Okoki kozwa ntango to kotika lisolo."
+        self.pending_agent_kind = "reminder"
+        self.pending_agent_text = text
+        self.pending_agent_turn = None
+        self.active_turn_metric = None
+        self.pending_tts_stopped = asyncio.Event()
+        self.agent_tts_active = True
+        if self.record:
+            self.pending_agent_turn = self.record.add_turn(self.question_id, "agent", text, "ln")
+            self.record.checkpoint()
+        await self._speak(text)
+        if closing:
+            try:
+                await asyncio.wait_for(self.pending_tts_stopped.wait(), 15)
+            except TimeoutError:
+                pass
+            await self._close(self.flow.outcome)
+            await self._stop_pipeline()
 
     async def process_frame(self, frame: Any, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
@@ -156,6 +205,8 @@ class InterviewController(FrameProcessor):
                 self._preview_partial()
             if self.fragments:
                 self._schedule_turn()
+            elif not self.agent_tts_active:
+                self.arm_quiet()
             self.partial = ""
             await self.push_frame(frame, direction)
             return
@@ -175,6 +226,7 @@ class InterviewController(FrameProcessor):
                 await self.push_frame(frame, direction)
                 return
             self.cancel_preview()
+            self.cancel_quiet()
             self.speaking = True
             if self.last_speech_end is not None and self.flow.stage in {
                 Stage.OPENING,
@@ -216,6 +268,8 @@ class InterviewController(FrameProcessor):
         if isinstance(frame, BotStoppedSpeakingFrame):
             self.observe_interruption()
             self.observe_tts_stopped()
+            if not self.fragments:
+                self.arm_quiet()
         if isinstance(frame, InterimTranscriptionFrame):
             if self.speaking:
                 text = frame.text.strip()
@@ -248,6 +302,8 @@ class InterviewController(FrameProcessor):
                 if signature in self.seen_transcriptions:
                     return
                 self.seen_transcriptions.add(signature)
+            self.cancel_quiet()
+            self.reminded = False
             self.fragments.append(frame)
             if not self.speaking:
                 self._schedule_turn()
@@ -414,6 +470,8 @@ class InterviewController(FrameProcessor):
                 early_answer=(stage_before == Stage.AGE and decision.early_answer),
                 correction_question_id=correction_target,
             )
+            if transition.outcome == "incomplete":
+                decision.reply = "Matɔndi mpo na ntango na yo. Tikala malamu."
             self.unclear_count = self.flow.clarifications
             if stage_before in {Stage.CONSENT, Stage.AGE}:
                 question = (
@@ -1275,6 +1333,7 @@ async def run_interview(transport):
     try:
         await PipelineRunner().run(task)
     finally:
+        controller.cancel_quiet()
         controller.cancel_preview()
         if controller.turn_task and not controller.turn_task.done():
             controller.turn_task.cancel()
