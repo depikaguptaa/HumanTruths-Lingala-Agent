@@ -1,0 +1,921 @@
+import asyncio
+import json
+
+from pipecat.frames.frames import (
+    StartFrame,
+    TranscriptionFrame,
+    VADUserStartedSpeakingFrame,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+
+from humantruths_agent.bot import InterviewController
+from humantruths_agent.flow import Stage
+from humantruths_agent.llm import Extraction, TurnDecision
+from humantruths_agent.records import CallRecord
+
+
+class UncalledLuna:
+    async def turn(self, **kwargs):
+        raise AssertionError("Luna must not receive a transcript before disclosure delivery")
+
+    def drain_usage(self):
+        return []
+
+
+class SlowOpeningLuna(UncalledLuna):
+    def __init__(self):
+        self.opening_started = asyncio.Event()
+        self.finish_opening = asyncio.Event()
+
+    async def opening(self):
+        self.opening_started.set()
+        await self.finish_opening.wait()
+        return "Lingala consent disclosure"
+
+
+class StopLuna:
+    async def turn(self, **kwargs):
+        return TurnDecision(intent="stop", reply="Tokosukisi interview.", early_answer=False)
+
+    def drain_usage(self):
+        return []
+
+
+class StopPipeline:
+    def __init__(self):
+        self.stop_requests = 0
+
+    async def stop_when_done(self):
+        self.stop_requests += 1
+
+
+class CorrectionLuna:
+    async def turn(self, **kwargs):
+        return TurnDecision(
+            intent="correction",
+            reply="Thank you. What shaped that view?",
+            early_answer=False,
+            correction_question_id="vaccine_perceptions",
+        )
+
+
+class ScriptedLuna:
+    def __init__(self, decisions):
+        self.decisions = iter(decisions)
+
+    async def turn(self, **kwargs):
+        return next(self.decisions)
+
+    async def extract(self, *args, **kwargs):
+        return Extraction(findings=[])
+
+    def drain_usage(self):
+        return []
+
+
+async def test_consent_input_before_disclosure_delivery_is_not_sent_to_luna(tmp_path) -> None:
+    controller = InterviewController(UncalledLuna(), tmp_path)
+    frame = TranscriptionFrame(
+        text="Yes, I agree",
+        user_id="participant",
+        timestamp="1",
+    )
+
+    await controller._handle_turn("Yes, I agree", frame, task_id=0)
+
+    records = list(tmp_path.glob("*.json"))
+    assert len(records) == 1
+    payload = json.loads(records[0].read_text())
+    assert payload["outcome"] == "unconfirmed"
+    assert "turns" not in payload
+    assert {item["provider"] for item in payload["usage"]} == {"elevenlabs", "gladia"}
+
+
+async def test_ambient_speech_does_not_cancel_consent_opening(tmp_path, monkeypatch) -> None:
+    async def base_process_frame(self, frame, direction):
+        return None
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", base_process_frame)
+    luna = SlowOpeningLuna()
+    controller = InterviewController(luna, tmp_path)
+
+    async def push_frame(*args, **kwargs):
+        return None
+
+    controller.push_frame = push_frame
+    await controller.process_frame(StartFrame(), FrameDirection.DOWNSTREAM)
+    await asyncio.wait_for(luna.opening_started.wait(), timeout=1)
+    opening_task = controller.turn_task
+
+    await controller.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+    await controller.process_frame(
+        TranscriptionFrame("Merci.", "participant", "before-consent"),
+        FrameDirection.DOWNSTREAM,
+    )
+
+    assert controller.turn_task is opening_task
+    assert opening_task is not None and not opening_task.cancelled()
+    assert controller.flow.stage == Stage.CONSENT
+    assert list(tmp_path.glob("*.json")) == []
+
+    opening_task.cancel()
+    try:
+        await opening_task
+    except asyncio.CancelledError:
+        pass
+
+
+def test_interrupted_consent_prompt_does_not_open_consent_gate(tmp_path) -> None:
+    controller = InterviewController(UncalledLuna(), tmp_path)
+    controller.pending_agent_kind = "consent"
+    controller.agent_tts_active = True
+    controller.agent_was_interrupted = True
+
+    controller.observe_tts_stopped()
+
+    assert controller.flow.consent_disclosure_delivered is False
+
+
+def test_completed_consent_prompt_opens_consent_gate(tmp_path) -> None:
+    controller = InterviewController(UncalledLuna(), tmp_path)
+    controller.pending_agent_kind = "consent"
+    controller.agent_tts_active = True
+
+    controller.observe_tts_stopped()
+
+    assert controller.flow.consent_disclosure_delivered is True
+
+
+async def test_withdrawal_removes_checkpoint_before_closing_speech(tmp_path) -> None:
+    controller = InterviewController(StopLuna(), tmp_path)
+    controller.flow.mark_consent_disclosure_delivered()
+    controller.flow.transition("consent_yes", "Yes")
+    controller.flow.transition("adult", "I am 24")
+    controller.flow.stage = Stage.OPENING
+    controller.question_id = "vaccine_perceptions"
+    controller.record = CallRecord(tmp_path)
+    controller.record.add_turn("vaccine_perceptions", "participant", "Sensitive response")
+    checkpoint = controller.record.checkpoint()
+    assert checkpoint is not None
+
+    async def push_frame(*args, **kwargs):
+        controller.observe_tts_stopped()
+
+    controller.push_frame = push_frame
+    frame = TranscriptionFrame("Stop", "participant", "2")
+    await controller._handle_turn("Stop", frame, task_id=0)
+
+    payload = json.loads(checkpoint.read_text())
+    assert payload["schema_version"] == 1
+    assert payload["call_id"] == controller.record.call_id
+    assert payload["outcome"] == "withdrawn"
+    assert "turns" not in payload
+    assert {item["provider"] for item in payload["usage"]} == {"elevenlabs", "gladia"}
+    assert "Sensitive response" not in checkpoint.read_text()
+
+
+async def test_terminal_goodbye_stops_the_pipeline_after_tts_finishes(tmp_path) -> None:
+    controller = InterviewController(StopLuna(), tmp_path)
+    controller.flow.mark_consent_disclosure_delivered()
+    controller.flow.transition("consent_yes", "Yes")
+    controller.flow.transition("adult", "I am 24")
+    controller.flow.stage = Stage.OPENING
+    controller.question_id = "vaccine_perceptions"
+    controller.record = CallRecord(tmp_path)
+    controller.record.add_turn("vaccine_perceptions", "participant", "Fictional answer")
+    pipeline = StopPipeline()
+    controller.runner_task = pipeline
+
+    async def push_frame(*args, **kwargs):
+        controller.observe_tts_stopped()
+
+    controller.push_frame = push_frame
+    frame = TranscriptionFrame("Stop", "participant", "2")
+    await controller._handle_turn("Stop", frame, task_id=0)
+
+    assert pipeline.stop_requests == 1
+
+
+async def test_terminal_goodbye_tts_error_preserves_withdrawal_outcome(tmp_path) -> None:
+    controller = InterviewController(StopLuna(), tmp_path)
+    controller.flow.mark_consent_disclosure_delivered()
+    controller.flow.transition("consent_yes", "Yes")
+    controller.flow.transition("adult", "I am 24")
+    controller.flow.stage = Stage.OPENING
+    controller.question_id = "vaccine_perceptions"
+    controller.record = CallRecord(tmp_path)
+    controller.record.add_turn("vaccine_perceptions", "participant", "Sensitive response")
+    pipeline = StopPipeline()
+    controller.runner_task = pipeline
+
+    async def push_frame(*args, **kwargs):
+        await controller.handle_tts_error()
+
+    controller.push_frame = push_frame
+    frame = TranscriptionFrame("Stop", "participant", "3")
+    await controller._handle_turn("Stop", frame, task_id=0)
+
+    payload = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert payload["outcome"] == "withdrawn"
+    assert "turns" not in payload
+    assert pipeline.stop_requests == 1
+
+
+async def test_correction_links_to_the_earlier_question_and_reasks_current_question(
+    tmp_path,
+) -> None:
+    controller = InterviewController(CorrectionLuna(), tmp_path)
+    controller.flow.mark_consent_disclosure_delivered()
+    controller.flow.transition("consent_yes", "Yes")
+    controller.flow.transition("adult", "I am 24")
+    controller.flow.transition("answer", "My family shaped my view.")
+    controller.question_id = "influences"
+    controller.record = CallRecord(tmp_path)
+    previous = controller.record.add_turn(
+        "vaccine_perceptions", "participant", "My family shaped my view."
+    )
+
+    async def push_frame(*args, **kwargs):
+        return None
+
+    controller.push_frame = push_frame
+    frame = TranscriptionFrame("Actually, my neighbors shaped my view.", "participant", "3")
+    await controller._handle_turn("Actually, my neighbors shaped my view.", frame, task_id=0)
+
+    correction = next(turn for turn in controller.record.turns if turn.corrects_turn_id)
+    assert correction.question_id == "vaccine_perceptions"
+    assert correction.corrects_turn_id == previous.turn_id
+    assert controller.flow.stage == Stage.FOLLOW_UP
+    assert controller.question_id == "influences"
+
+
+async def test_mocked_full_interview_writes_completed_record(tmp_path) -> None:
+    luna = ScriptedLuna(
+        [
+            TurnDecision(intent="adult", reply="Are you 18 or older?", early_answer=False),
+            TurnDecision(
+                intent="answer",
+                reply="What shaped that view?",
+                early_answer=False,
+            ),
+            TurnDecision(
+                intent="answer",
+                reply="Would you like to add anything else?",
+                early_answer=False,
+            ),
+            TurnDecision(
+                intent="answer",
+                reply="Thank you for sharing.",
+                early_answer=False,
+            ),
+        ]
+    )
+    controller = InterviewController(luna, tmp_path)
+    controller.flow.mark_consent_disclosure_delivered()
+    controller.flow.transition("consent_yes", "Yes")
+
+    async def push_frame(frame, direction):
+        controller.observe_tts_stopped()
+
+    controller.push_frame = push_frame
+    utterances = [
+        ("I am 24", "adult"),
+        ("Vaccines protect my family", "answer"),
+        ("My nurse explained them", "answer"),
+        ("Nothing else", "answer"),
+    ]
+    for index, (text, _) in enumerate(utterances, start=1):
+        frame = TranscriptionFrame(text, "participant", str(index))
+        await controller._handle_turn(text, frame, task_id=0)
+
+    records = list(tmp_path.glob("*.json"))
+    assert len(records) == 1
+    payload = json.loads(records[0].read_text())
+    assert payload["outcome"] == "completed"
+    assert payload["consent"] is True
+    assert payload["adult_confirmed"] is True
+    assert payload["extraction_status"] == "complete"
+    tts_usage = next(item for item in payload["usage"] if item["provider"] == "elevenlabs")
+    assert tts_usage["quantity"] > 0
+    assert {turn["question_id"] for turn in payload["turns"]} >= {
+        "vaccine_perceptions",
+        "influences",
+        "additional_thoughts",
+    }
+
+
+async def test_tts_failure_closes_incomplete_without_marking_extraction_failed(tmp_path) -> None:
+    controller = InterviewController(StopLuna(), tmp_path)
+    controller.flow.mark_consent_disclosure_delivered()
+    controller.flow.transition("consent_yes", "Yes")
+    controller.flow.transition("adult", "I am 24")
+    controller.record = CallRecord(tmp_path)
+    controller.record.add_turn("vaccine_perceptions", "participant", "Fictional answer")
+    controller.record.checkpoint()
+
+    await controller.handle_tts_error()
+
+    payload = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert payload["outcome"] == "incomplete"
+    assert payload["extraction_status"] == "pending"
+    assert payload["turns"][0]["text"] == "Fictional answer"
+
+
+async def test_wait_for_media_and_recognition(tmp_path):
+    controller = InterviewController(SlowOpeningLuna(), tmp_path)
+    controller.media_ready = asyncio.Event()
+    task = asyncio.create_task(controller._start_consent())
+    await asyncio.sleep(0)
+    assert not controller.luna.opening_started.is_set()
+    controller.media_ready.set()
+    await asyncio.wait_for(controller.luna.opening_started.wait(), 1)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_final_fragments_wait_for_speech_end(tmp_path, monkeypatch):
+    from pipecat.frames.frames import VADUserStoppedSpeakingFrame
+
+    async def ignore(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", ignore)
+    controller = InterviewController(UncalledLuna(), tmp_path)
+    controller.push_frame = ignore
+    controller.flow.stage = Stage.OPENING
+    heard = []
+
+    async def accept(text, *args, **kwargs):
+        heard.append(text)
+
+    controller._handle_turn = accept
+    for frame in (
+        VADUserStartedSpeakingFrame(),
+        TranscriptionFrame("Oui", "p", "1"),
+        TranscriptionFrame("mais...", "p", "2"),
+    ):
+        await controller.process_frame(frame, FrameDirection.DOWNSTREAM)
+    assert controller.turn_task is None
+    await controller.process_frame(VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+    await controller.turn_task
+    assert heard == ["Oui mais..."]
+
+
+async def test_barge_in_during_each_prompt(tmp_path, monkeypatch):
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, InterruptionFrame
+
+    async def ignore(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", ignore)
+    for stage in (Stage.CONSENT, Stage.AGE, Stage.OPENING, Stage.FOLLOW_UP, Stage.FINAL_QUESTION):
+        c = InterviewController(UncalledLuna(), tmp_path)
+        sent = []
+
+        async def push(frame, direction):
+            sent.append(frame)
+
+        c.push_frame = push
+        c.flow.stage = stage
+        c.agent_tts_active = True
+        c.pending_agent_text = "unfinished question"
+        c.pending_agent_kind = "consent" if stage == Stage.CONSENT else "gate"
+        if stage not in (Stage.CONSENT, Stage.AGE):
+            c.pending_agent_kind = "interview"
+            c.flow.consent_confirmed = c.flow.adult_confirmed = True
+            c.record = CallRecord(tmp_path)
+            c.pending_agent_turn = c.record.add_turn("influences", "agent", "unfinished question")
+            c.active_turn_metric = {}
+        c.turn_task = asyncio.create_task(asyncio.sleep(60))
+        await c.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await asyncio.gather(c.turn_task, return_exceptions=True)
+        assert c.turn_task.cancelled()
+        assert isinstance(sent[0], InterruptionFrame)
+        await c.process_frame(BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM)
+        assert not c.history and not c.flow.consent_disclosure_delivered
+        assert not c.agent_tts_active
+        if c.record:
+            assert c.record.turns[-1].delivery == "partial"
+            assert c.record.turns[-1].interrupted
+            assert c.active_turn_metric["interruption_stop_ms"] >= 0
+
+
+async def test_partial_revisions_and_duplicate_final(tmp_path, monkeypatch):
+    from pipecat.frames.frames import InterimTranscriptionFrame
+
+    async def ignore(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", ignore)
+    c = InterviewController(UncalledLuna(), tmp_path)
+    c.flow.mark_consent_disclosure_delivered()
+    c.push_frame = ignore
+    heard = []
+
+    async def handle(text, *args, **kwargs):
+        heard.append(text)
+
+    c._handle_turn = handle
+    for text in ["Oui", "Oui mais", "Non"]:
+        await c.process_frame(InterimTranscriptionFrame(text, "p", "1"), FrameDirection.DOWNSTREAM)
+    assert c.turn_task is None
+    for _ in range(2):
+        await c.process_frame(TranscriptionFrame("Non", "p", "2"), FrameDirection.DOWNSTREAM)
+        await c.turn_task
+    assert heard == ["Non"]
+
+
+async def test_timeout_after_gates_is_incomplete(tmp_path):
+    class TimedOut(UncalledLuna):
+        async def turn(self, **kwargs):
+            raise TimeoutError
+
+    c = InterviewController(TimedOut(), tmp_path)
+    c.flow.stage = Stage.OPENING
+    c.flow.consent_confirmed = c.flow.adult_confirmed = True
+    c.record = CallRecord(tmp_path)
+    c.runner_task = StopPipeline()
+    await c._handle_turn("test", TranscriptionFrame("test", "p", "1"), 0)
+    assert c.runner_task.stop_requests == 1
+    record = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert record["outcome"] == "incomplete" and not record["findings"]
+
+
+async def test_parallel_sessions_and_extraction_failure(tmp_path):
+    class BrokenExtractor(UncalledLuna):
+        async def extract(self, *args, **kwargs):
+            raise TimeoutError
+
+    async def finish(index):
+        controller = InterviewController(BrokenExtractor(), tmp_path)
+        controller.flow.consent_confirmed = controller.flow.adult_confirmed = True
+        controller.record = CallRecord(tmp_path)
+        controller.record.add_turn("influences", "participant", str(index))
+        controller.record.checkpoint()
+        await asyncio.sleep(0)
+        await controller._close("completed" if index % 2 else "withdrawn")
+        return controller.record.call_id
+
+    ids = await asyncio.gather(*(finish(i) for i in range(12)))
+    assert len(set(ids)) == len(list(tmp_path.glob("*.json"))) == 12
+    for index, call_id in enumerate(ids):
+        record = json.loads((tmp_path / f"{call_id}.json").read_text())
+        if index % 2:
+            assert record["extraction_status"] == "failed"
+            assert [turn["text"] for turn in record["turns"]] == [str(index)]
+            assert record["findings"] == []
+        else:
+            assert "turns" not in record and record["outcome"] == "withdrawn"
+
+
+async def test_preview_requires_matching_final_and_never_runs_at_gates(tmp_path, monkeypatch):
+    from pipecat.frames.frames import InterimTranscriptionFrame, VADUserStoppedSpeakingFrame
+
+    async def noop(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", noop)
+    for stage, final in [
+        (Stage.CONSENT, None),
+        (Stage.AGE, None),
+        (Stage.OPENING, None),
+        (Stage.OPENING, "Makanisi"),
+        (Stage.OPENING, "Makanisi na ngai"),
+    ]:
+        calls = []
+
+        async def classify(**kwargs):
+            calls.append(kwargs["transcript"])
+            return TurnDecision(intent="answer", reply="Nini?", early_answer=False)
+
+        luna = UncalledLuna()
+        luna.turn = classify
+        c = InterviewController(luna, tmp_path)
+        c.push_frame = noop
+        c.flow.mark_consent_disclosure_delivered()
+        if stage != Stage.CONSENT:
+            c.flow.transition("consent_yes", "Ee")
+        if stage == Stage.OPENING:
+            c.flow.transition("adult", "25")
+
+        async def send(frame):
+            await c.process_frame(frame, FrameDirection.DOWNSTREAM)
+
+        await send(VADUserStartedSpeakingFrame())
+        if final == "Makanisi":
+            await send(VADUserStoppedSpeakingFrame())
+            await send(InterimTranscriptionFrame("Makanisi", "u", "1"))
+        else:
+            await send(InterimTranscriptionFrame("Makanisi", "u", "1"))
+            await send(InterimTranscriptionFrame("Makanisi", "u", "2"))
+            await asyncio.sleep(0)
+            assert calls == (["Makanisi"] if stage == Stage.OPENING else [])
+            await send(VADUserStoppedSpeakingFrame())
+        await asyncio.sleep(0)
+        assert c.flow.stage == stage
+        assert calls == (["Makanisi"] if stage == Stage.OPENING else [])
+        if final:
+            await send(TranscriptionFrame(final, "u", "2"))
+            await c.turn_task
+            assert calls == (["Makanisi"] if final == "Makanisi" else ["Makanisi", final])
+            assert c.flow.stage == Stage.FOLLOW_UP
+        else:
+            await send(VADUserStartedSpeakingFrame())
+            assert c.preview is None and c.flow.stage == stage
+
+
+async def test_gladia_sdk_settings_keep_language_and_reconnect_codes():
+    from types import SimpleNamespace
+
+    from gladiaio_sdk import GladiaClient, LiveV2InitRequest
+    from gladiaio_sdk.client_options import WebSocketRetryOptions
+    from pipecat.services.gladia.config import LanguageConfig
+    from pipecat.services.gladia.stt import GladiaSTTService
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(
+        api_key="test-key",
+        url="https://eu.api.gladia.io/v2/live",
+        sample_rate=16000,
+        channels=1,
+        should_interrupt=False,
+        settings=GladiaSTTService.Settings(
+            model="solaria-1",
+            language_config=LanguageConfig(languages=["ln", "fr"], code_switching=True),
+            enable_vad=False,
+            endpointing=0.2,
+        ),
+    )
+    request = LiveV2InitRequest.from_dict(service._prepare_settings())
+    assert request.language_config.languages == ["ln", "fr"]
+    assert request.language_config.code_switching is True
+    assert request.endpointing == 0.2
+    client = GladiaClient(
+        api_key="test-key",
+        api_url="https://eu.api.gladia.io",
+        region=None,
+        ws_retry=WebSocketRetryOptions(close_codes=[1006, 1012]),
+    )
+    assert client.options.ws_retry.close_codes == [1006, 1012]
+
+    sent = []
+    service._sdk_session = SimpleNamespace(send_audio=sent.append)
+    async for _ in service.run_stt(b"audio"):
+        pass
+    assert sent == [b"audio"]
+
+
+async def test_incomplete_thought_resumes_after_900ms(tmp_path, monkeypatch):
+    from pipecat.frames.frames import VADUserStoppedSpeakingFrame
+
+    async def noop(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", noop)
+    calls = []
+
+    async def classify(**kwargs):
+        calls.append(kwargs["transcript"])
+        return TurnDecision(
+            intent="unclear" if len(calls) == 1 else "answer", reply="Nini?", early_answer=False
+        )
+
+    luna = UncalledLuna()
+    luna.turn = classify
+    c = InterviewController(luna, tmp_path)
+    c.push_frame = noop
+    c.flow.mark_consent_disclosure_delivered()
+    c.flow.transition("consent_yes", "Ee")
+    c.flow.transition("adult", "25")
+
+    async def say(text, stamp):
+        for frame in [
+            VADUserStartedSpeakingFrame(),
+            TranscriptionFrame(text, "u", stamp),
+            VADUserStoppedSpeakingFrame(),
+        ]:
+            await c.process_frame(frame, FrameDirection.DOWNSTREAM)
+
+    await say("Nakanisi ete", "1")
+    await asyncio.sleep(0.9)
+    assert c.flow.stage == Stage.OPENING and not c.agent_tts_active
+    await say("mangwele ezali na ntina.", "2")
+    await c.turn_task
+    assert calls == ["Nakanisi ete", "Nakanisi ete mangwele ezali na ntina."]
+    assert c.flow.stage == Stage.FOLLOW_UP
+
+
+async def test_sdk_transcript_frames(monkeypatch):
+    from datetime import datetime
+    from unittest.mock import AsyncMock
+
+    from gladiaio_sdk import LiveV2TranscriptMessage, LiveV2TranscriptMessageData, LiveV2Utterance
+    from pipecat.frames.frames import InterimTranscriptionFrame
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test", sample_rate=16000)
+    push = AsyncMock()
+    monkeypatch.setattr(service, "push_frame", push)
+    monkeypatch.setattr(service, "emit_stt_usage_metrics", AsyncMock())
+    for final in (False, True):
+        utterance = LiveV2Utterance(0, 1, 0.9, 0, [], "Nandimi.", "ln")
+        message = LiveV2TranscriptMessage(
+            "session",
+            "2026-12-22T00:00:00Z",
+            "transcript",
+            LiveV2TranscriptMessageData("id", final, utterance),
+        )
+        await service._on_sdk_message(message)
+        frame = push.await_args.args[0]
+        assert isinstance(frame, TranscriptionFrame if final else InterimTranscriptionFrame)
+        assert frame.text == "Nandimi."
+        assert frame.language == "ln"
+        assert datetime.fromisoformat(frame.timestamp)
+    await service._on_sdk_message(message)
+    assert push.await_count == 2
+
+
+async def test_short_age_final_waits_for_remaining_audio(tmp_path, monkeypatch):
+    import time
+
+    async def noop(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", noop)
+    calls = []
+
+    async def classify(**kwargs):
+        calls.append(kwargs["transcript"])
+        return TurnDecision(intent="adult", reply="Makanisi?", early_answer=False)
+
+    luna = UncalledLuna()
+    luna.turn = classify
+    c = InterviewController(luna, tmp_path)
+    c.push_frame = noop
+    c.flow.mark_consent_disclosure_delivered()
+    c.flow.transition("consent_yes", "Ee")
+    c.last_speech_end = time.monotonic()
+    c.last_speech_start = c.last_speech_end - 1.6
+    await c.process_frame(
+        TranscriptionFrame(
+            "Oui.", "u", "1", result={"data": {"utterance": {"start": 3, "end": 3.25}}}
+        ),
+        FrameDirection.DOWNSTREAM,
+    )
+    await asyncio.sleep(0.7)
+    assert c.flow.stage == Stage.AGE
+    await c.process_frame(TranscriptionFrame("J'ai 25 ans.", "u", "2"), FrameDirection.DOWNSTREAM)
+    await c.turn_task
+    assert calls == ["Oui.", "Oui. J'ai 25 ans."]
+    assert c.flow.stage == Stage.OPENING
+
+
+async def test_startup_failure_unblocks_and_disconnect_is_private(tmp_path):
+    from types import SimpleNamespace
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test", sample_rate=16000)
+    service._on_sdk_ended(SimpleNamespace(code=1006))
+    assert service._sdk_connected.is_set() and service._sdk_terminal_code == 1006
+    c = InterviewController(UncalledLuna(), tmp_path)
+    await c._close("incomplete")
+    await c._close("incomplete")
+    (path,) = tmp_path.glob("*.json")
+    payload = json.loads(path.read_text())
+    assert payload["usage"] and "turns" not in payload
+
+
+async def test_sdk_reconnect_keeps_buffered_chunk_without_resend():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import pytest
+
+    from humantruths_agent.bot import LiveRecognition
+
+    stt = LiveRecognition(api_key="test", sample_rate=16000)
+    send = Mock(side_effect=RuntimeError("readyState is open but ws is not initialized"))
+    stt._sdk_session = SimpleNamespace(send_audio=send)
+    assert [frame async for frame in stt.run_stt(b"chunk")] == [None]
+    send.assert_called_once_with(b"chunk")
+    send.side_effect = RuntimeError("other")
+    with pytest.raises(RuntimeError, match="other"):
+        await anext(stt.run_stt(b"next"))
+
+
+async def test_gladia_timeout_retries_same_url_once(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from gladiaio_sdk.client_options import WebSocketRetryOptions
+    from gladiaio_sdk.network.websocket_client import async_ws_client
+
+    from humantruths_agent.bot import _RetrySocket
+
+    connect = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(async_ws_client, "connect", connect)
+    socket = _RetrySocket("wss://example.invalid", WebSocketRetryOptions(delay=lambda _: 0), 6)
+    closed = []
+    socket.onclose = closed.append
+    await socket._task
+    assert connect.await_count == 2
+    assert connect.await_args_list[0] == connect.await_args_list[1]
+    assert [event["code"] for event in closed] == [3008]
+
+
+async def test_gladia_recovers_after_one_handshake_timeout(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from gladiaio_sdk.client_options import WebSocketRetryOptions
+    from gladiaio_sdk.network.websocket_client import async_ws_client
+
+    from humantruths_agent.bot import _RetrySocket
+
+    done = asyncio.Event()
+    ws = SimpleNamespace(
+        wait_closed=done.wait, recv=asyncio.Event().wait, close_code=1000, close_reason=""
+    )
+    connect = AsyncMock(side_effect=[TimeoutError(), ws])
+    monkeypatch.setattr(async_ws_client, "connect", connect)
+    socket = _RetrySocket("wss://example.invalid", WebSocketRetryOptions(delay=lambda _: 0), 6)
+    opened = []
+    socket.onopen = lambda event: (opened.append(event), done.set())
+    await asyncio.wait_for(socket._task, 1)
+    assert opened == [{"connection": 1, "attempt": 2}]
+    assert connect.await_args_list[0] == connect.await_args_list[1]
+
+
+async def test_gladia_startup_timeout_reset(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test", sample_rate=16000)
+
+    async def start():
+        if mock.await_count == 1:
+            service._sdk_terminal_code = 1006
+            from gladiaio_sdk.network.http_client import TimeoutError as GladiaTimeout
+
+            service._sdk_connection_error = GladiaTimeout("test", 6)
+            service._sdk_stopping = True
+            service._sdk_connected.set()
+            raise RuntimeError("startup failed")
+        assert not service._sdk_connected.is_set()
+        assert not service._sdk_stopping
+        assert service._sdk_terminal_code is None
+
+    mock = AsyncMock(side_effect=start)
+    monkeypatch.setattr(service, "_start_sdk", mock)
+    await service._connect()
+    assert mock.await_count == 2
+
+
+async def test_finalize_only_for_live_socket(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from humantruths_agent.bot import LiveRecognition
+
+    service = LiveRecognition(api_key="test", sample_rate=16000)
+    socket = Mock()
+    session = SimpleNamespace(status="connecting", _ws=socket)
+    service._sdk_session = session
+    monkeypatch.setenv("GLADIA_FINALIZE", "1")
+    await service._send_finalize()
+    socket.send.assert_not_called()
+    session.status = "connected"
+    await service._send_finalize()
+    monkeypatch.setenv("GLADIA_FINALIZE", "0")
+    await service._send_finalize()
+    socket.send.assert_called_once_with('{"type":"finalize"}')
+    socket.close.assert_not_called()
+
+
+async def test_clear_webrtc_chunks_and_resume():
+    from types import SimpleNamespace
+
+    from pipecat.transports.smallwebrtc.transport import RawAudioTrack
+
+    from humantruths_agent.bot import flush_playback
+
+    track = RawAudioTrack(sample_rate=24000, auto_silence=True)
+    transport = SimpleNamespace(_client=SimpleNamespace(_audio_output_track=track))
+    pending = track.add_audio_bytes(bytes(960))
+    flush_playback(transport)
+    assert pending.result() is False
+    assert not track._chunk_queue
+    resumed = track.add_audio_bytes(bytes(480))
+    await track.recv()
+    assert resumed.done() and track.readyState == "live"
+    track.stop()
+
+
+async def test_pause_window_adapts_only_after_gates(tmp_path, monkeypatch):
+    import time
+
+    async def noop(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", noop)
+    c = InterviewController(UncalledLuna(), tmp_path)
+    c.push_frame = noop
+    c.flow.mark_consent_disclosure_delivered()
+    for eligible in (False, True):
+        if eligible:
+            c.flow.transition("consent_yes", "Ee")
+            c.flow.transition("adult", "25")
+        c.last_speech_end = time.monotonic() - 0.8
+        await c.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        if eligible:
+            assert 0.97 <= c.pause_window <= 1.25
+        else:
+            assert c.pause_window == 0.42
+
+
+async def test_cache_discard_interrupted_and_isolate_voice(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from pipecat.frames.frames import InterruptionFrame, TTSAudioRawFrame, TTSStoppedFrame
+
+    from humantruths_agent import bot
+
+    monkeypatch.setattr(bot, "_PROMPTS", {})
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "voice-a")
+    controller = SimpleNamespace(
+        pending_agent_kind="gate", agent_tts_active=True, observe_audio=Mock()
+    )
+    tap = bot.LatencyTap(controller)
+    monkeypatch.setattr(tap, "push_frame", AsyncMock())
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    direction = FrameDirection.DOWNSTREAM
+    for interrupted in (True, False):
+        assert not await tap.replay("fixed prompt")
+        await tap.process_frame(TTSAudioRawFrame(bytes(320), 16000, 1), direction)
+        if interrupted:
+            await tap.process_frame(InterruptionFrame(), direction)
+        await tap.process_frame(TTSStoppedFrame(), direction)
+        assert bool(bot._PROMPTS) is not interrupted
+    assert await tap.replay("fixed prompt")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "voice-b")
+    assert not await tap.replay("fixed prompt")
+
+
+async def test_startup_retry_bounded(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    from humantruths_agent.bot import LiveRecognition
+
+    for code, attempts in [(3008, 2), (1008, 1)]:
+        service = LiveRecognition(api_key="test", sample_rate=16000)
+
+        async def fail(status=code, instance=service):
+            instance._sdk_terminal_code = status
+            raise RuntimeError("startup")
+
+        mock = AsyncMock(side_effect=fail)
+        monkeypatch.setattr(service, "_start_sdk", mock)
+        with pytest.raises(RuntimeError, match="startup"):
+            await service._connect()
+        assert mock.await_count == attempts
+
+
+def test_preview_keeps_questions_and_changed_words_distinct():
+    from humantruths_agent.bot import preview_text
+
+    assert preview_text("Makanisi.") == preview_text("Makanisi")
+    for changed in ("Makanisi?", "Makanisi...", "Makanisi na ngai"):
+        assert preview_text(changed) != preview_text("Makanisi")
+
+
+async def test_rate_limit_obeys_startup_budget(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    from humantruths_agent.bot import LiveRecognition
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    for delay, expected in [("2", 2), ("60", 1)]:
+        service = LiveRecognition(api_key="test", sample_rate=16000)
+
+        async def fail(instance=service, seconds=delay):
+            instance._sdk_connection_error = SimpleNamespace(
+                status=429, response_headers={"Retry-After": seconds}
+            )
+            raise RuntimeError("limited")
+
+        mock = AsyncMock(side_effect=fail)
+        monkeypatch.setattr(service, "_start_sdk", mock)
+        with pytest.raises(RuntimeError, match="limited"):
+            await service._connect()
+        assert mock.await_count == expected
+    sleep.assert_awaited_once_with(2)

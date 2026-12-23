@@ -1,0 +1,1288 @@
+"""Local Pipecat WebRTC entry point."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from array import array
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+from dotenv import load_dotenv
+from gladiaio_sdk import GladiaClient, LiveV2InitRequest
+from gladiaio_sdk.client_options import WebSocketRetryOptions
+from gladiaio_sdk.network.http_client import TimeoutError as GladiaTimeout
+from gladiaio_sdk.network.websocket_client import AsyncWebSocketSession
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.frames.frames import (
+    BotStoppedSpeakingFrame,
+    ErrorFrame,
+    InputAudioRawFrame,
+    InterimTranscriptionFrame,
+    InterruptionFrame,
+    StartFrame,
+    TranscriptionFrame,
+    TTSAudioRawFrame,
+    TTSSpeakFrame,
+    TTSStartedFrame,
+    TTSStoppedFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
+)
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.runner import PipelineRunner
+from pipecat.pipeline.task import PipelineParams, PipelineTask
+from pipecat.processors.audio.vad_processor import VADProcessor
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.runner.run import main
+from pipecat.runner.types import RunnerArguments, SmallWebRTCRunnerArguments
+from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
+from pipecat.services.gladia.config import LanguageConfig
+from pipecat.services.gladia.stt import GladiaSTTService
+from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+
+from .flow import InterviewFlow, Stage
+from .llm import LunaInterviewer
+from .records import CallRecord, utc_now
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+logger = logging.getLogger("humantruths")
+
+
+@dataclass
+class PendingGateTurn:
+    speaker: str
+    text: str
+    question_id: str | None
+    language: str
+    start_monotonic: float
+    end_monotonic: float
+    interrupted: bool = False
+    delivery: str = "unknown"
+
+
+def flush_playback(transport):
+    """Discard unsent SmallWebRTC chunks without closing the live track."""
+    track = getattr(getattr(transport, "_client", None), "_audio_output_track", None)
+    queue = getattr(track, "_chunk_queue", None)
+    while queue:
+        _, pending = queue.popleft()
+        if pending is not None and not pending.done():
+            pending.set_result(False)
+
+
+def preview_text(text: str) -> str:
+    """Ignore a single added full stop, preserving questions and ellipses."""
+    text = text.strip()
+    return text[:-1] if text.endswith(".") and not text.endswith("..") else text
+
+
+class InterviewController(FrameProcessor):
+    def __init__(
+        self,
+        luna: LunaInterviewer,
+        output_dir: Path,
+    ) -> None:
+        super().__init__()
+        self.luna = luna
+        self.output_dir = output_dir
+        self.session_started = time.monotonic()
+        self.session_started_at = utc_now()
+        self.flow = InterviewFlow()
+        self.record: CallRecord | None = None
+        self.pending_gate_turns: list[PendingGateTurn] = []
+        self.history: list[dict[str, str]] = []
+        self.seen_transcriptions: set[tuple[str, str, str]] = set()
+        self.turn_task: asyncio.Task[None] | None = None
+        self.fragments = []
+        self.partial = ""
+        self.preview = None
+        self.preview_key = None
+        self.speaking = False
+        self.current_task_id = 0
+        self.question_id: str | None = None
+        self.unclear_count = 0
+        self.pending_response_start: float | None = None
+        self.pending_tts_start: float | None = None
+        self.pending_stt_ms: int | None = None
+        self.interruption_started: float | None = None
+        self.flush_output = lambda: None
+        self.pause_window = 0.42
+        self.last_speech_end: float | None = None
+        self.last_speech_start: float | None = None
+        self.active_turn_metric: dict[str, Any] | None = None
+        self.pending_agent_turn: Any | None = None
+        self.pending_agent_text: str | None = None
+        self.pending_agent_kind: str | None = None
+        self.pending_tts_stopped: asyncio.Event | None = None
+        self.agent_tts_active = False
+        self.agent_was_interrupted = False
+        self.tts_submitted_characters = 0
+        self.playback = None
+        self.runner_task: PipelineTask | None = None
+        self.pipeline_stop_requested = False
+        self.media_ready: asyncio.Event | None = None
+
+    async def process_frame(self, frame: Any, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if isinstance(frame, StartFrame):
+            await self.push_frame(frame, direction)
+            self.turn_task = asyncio.create_task(self._start_consent())
+            return
+        if isinstance(frame, ErrorFrame):
+            if direction == FrameDirection.UPSTREAM:
+                await self.handle_tts_error()
+                await self.push_frame(frame, direction)
+                return
+            logger.error("Speech recognition processor reported an error")
+            self.flow.stage = Stage.CLOSED
+            self.flow.outcome = "incomplete"
+            await self._close("incomplete", error="stt")
+            await self.push_frame(frame, direction)
+            await self._stop_pipeline()
+            return
+        if isinstance(frame, VADUserStoppedSpeakingFrame):
+            self.speaking = False
+            self.last_speech_end = time.monotonic()
+            logger.info("Timing vad_end %.3f", self.last_speech_end)
+            if self.preview is None:
+                self._preview_partial()
+            if self.fragments:
+                self._schedule_turn()
+            self.partial = ""
+            await self.push_frame(frame, direction)
+            return
+        if isinstance(frame, VADUserStartedSpeakingFrame):
+            # The initial consent wording is still being generated or prepared for
+            # playback. Ambient audio at this point must not cancel that task.
+            if (
+                self.flow.stage == Stage.CONSENT
+                and not self.flow.consent_disclosure_delivered
+                and not self.agent_tts_active
+            ):
+                await self.push_frame(frame, direction)
+                return
+            speech_started = time.monotonic()
+            logger.info("Timing vad_start %.3f", speech_started)
+            if self.flow.stage == Stage.CLOSED:
+                await self.push_frame(frame, direction)
+                return
+            self.cancel_preview()
+            self.speaking = True
+            if self.last_speech_end is not None and self.flow.stage in {
+                Stage.OPENING,
+                Stage.FOLLOW_UP,
+                Stage.FINAL_QUESTION,
+            }:
+                gap = speech_started - self.last_speech_end
+                if 0.15 < gap < 1.5:
+                    self.pause_window = min(1.25, max(self.pause_window, gap + 0.18))
+            self.last_speech_end = None
+            self.last_speech_start = self.last_speech_start or speech_started
+            self.interruption_started = speech_started if self.agent_tts_active else None
+            self.current_task_id += 1
+            if self.turn_task and not self.turn_task.done():
+                self.turn_task.cancel()
+            if self.agent_tts_active:
+                self.flush_output()
+            # Flush playback before any synchronous checkpoint.
+            await self.push_frame(InterruptionFrame(), FrameDirection.DOWNSTREAM)
+            if self.agent_tts_active:
+                if self.pending_agent_turn is not None:
+                    if self.active_turn_metric:
+                        self.active_turn_metric["failure"] = "interrupted"
+                    self.pending_agent_turn.interrupted = True
+                    self.pending_agent_turn.delivery = "partial"
+                    if self.record:
+                        self.pending_agent_turn.end_ms = self.record.offset_ms(
+                            self.interruption_started
+                        )
+                        self.record.checkpoint()
+                elif self.pending_agent_kind in {"consent", "gate"}:
+                    self._finish_pending_gate_turn(speech_started)
+                    if self.pending_gate_turns:
+                        self.pending_gate_turns[-1].interrupted = True
+                        self.pending_gate_turns[-1].delivery = "partial"
+                self.agent_was_interrupted = True
+            await self.push_frame(frame, direction)
+            return
+        if isinstance(frame, BotStoppedSpeakingFrame):
+            self.observe_interruption()
+            self.observe_tts_stopped()
+        if isinstance(frame, InterimTranscriptionFrame):
+            if self.speaking:
+                text = frame.text.strip()
+                # Only one speculative request per utterance. Repeated text is stable.
+                stable = text == self.partial
+                self.partial = text
+                if stable and self.preview is None:
+                    self._preview_partial()
+            elif self.last_speech_end is not None and self.preview is None:
+                # Network delay can place the last interim after local VAD stop.
+                self.partial = frame.text.strip()
+                self._preview_partial()
+            return
+        if isinstance(frame, TranscriptionFrame):
+            transcript = frame.text.strip()
+            if not transcript or self.flow.stage == Stage.CLOSED:
+                return
+            # Do not treat speech captured before the disclosure is delivered as
+            # consent, and do not cancel the opening request because of ambient audio.
+            if (
+                self.flow.stage == Stage.CONSENT
+                and not self.flow.consent_disclosure_delivered
+                and not self.agent_tts_active
+            ):
+                self.last_speech_start = None
+                self.last_speech_end = None
+                return
+            if frame.timestamp:
+                signature = (frame.user_id, frame.timestamp, transcript)
+                if signature in self.seen_transcriptions:
+                    return
+                self.seen_transcriptions.add(signature)
+            self.fragments.append(frame)
+            if not self.speaking:
+                self._schedule_turn()
+            return
+        await self.push_frame(frame, direction)
+
+    def _preview_partial(self):
+        if (
+            not self.fragments
+            and self.partial
+            and self.flow.stage
+            in {
+                Stage.OPENING,
+                Stage.FOLLOW_UP,
+                Stage.FINAL_QUESTION,
+            }
+        ):
+            # Start classification while Gladia finalizes. A preview is used only
+            # for matching final text, allowing one terminal full stop.
+            self.preview_key = (self.flow.stage, preview_text(self.partial))
+            self.preview = asyncio.create_task(
+                self.luna.turn(
+                    stage=self.flow.stage,
+                    transcript=self.partial,
+                    instruction=self._instruction(self.flow.stage),
+                    history=list(self.history),
+                    unclear_count=self.unclear_count,
+                    current_question_id=self.question_id,
+                )
+            )
+            self.preview.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+
+    def cancel_preview(self):
+        self.partial = ""
+        if self.preview is not None:
+            self.preview.cancel()
+        self.preview = self.preview_key = None
+
+    def _schedule_turn(self):
+        if self.turn_task and not self.turn_task.done():
+            self.turn_task.cancel()
+        self.current_task_id += 1
+        ended = self.last_speech_end or time.monotonic()
+        self.turn_task = asyncio.create_task(
+            self._handle_turn(
+                " ".join(f.text.strip() for f in self.fragments),
+                self.fragments[-1],
+                self.current_task_id,
+                speech_started=self.last_speech_start or ended,
+                speech_ended=ended,
+            )
+        )
+
+    async def _start_consent(self) -> None:
+        try:
+            if self.media_ready is not None:
+                await asyncio.wait_for(self.media_ready.wait(), timeout=35)
+            prompt = await self.luna.opening()
+            started = time.monotonic()
+            self.pending_gate_turns.append(
+                PendingGateTurn("agent", prompt, "consent", "ln", started, started)
+            )
+            self.pending_agent_text = prompt
+            self.pending_agent_kind = "consent"
+            self.agent_tts_active = True
+            self.agent_was_interrupted = False
+            self.pending_tts_stopped = asyncio.Event()
+            await self._speak(prompt)
+        except Exception:
+            logger.exception("Could not generate consent prompt")
+            await self._close("incomplete")
+            await self._stop_pipeline()
+
+    async def _handle_turn(
+        self,
+        transcript: str,
+        frame: TranscriptionFrame,
+        task_id: int,
+        *,
+        speech_started: float | None = None,
+        speech_ended: float | None = None,
+    ) -> None:
+        stage_before = self.flow.stage
+        if stage_before == Stage.CONSENT and not self.flow.consent_disclosure_delivered:
+            self.flow.transition("unclear", "")
+            await self._close(self.flow.outcome or "unconfirmed")
+            await self._stop_pipeline()
+            return
+        started = speech_ended or self.last_speech_end or time.monotonic()
+        speech_started = speech_started or started
+        speech_ended = speech_ended or started
+        self.pending_response_start = started
+        llm_started = time.monotonic()
+        self.pending_stt_ms = round((llm_started - started) * 1000)
+        previous_history = list(self.history)
+        language = str(frame.language or "unknown")
+        try:
+            instruction = self._instruction(stage_before)
+            preview = (
+                self.preview
+                if self.preview_key == (stage_before, preview_text(transcript))
+                else None
+            )
+            if preview is not None:
+                self.preview = self.preview_key = None
+                if preview.done() and (preview.cancelled() or preview.exception()):
+                    preview = None
+            else:
+                self.cancel_preview()
+            classify = getattr(self.luna, "confirmed_turn", self.luna.turn)
+            logger.info("Timing preview_reused=%s", preview is not None)
+            decision = await asyncio.wait_for(
+                preview
+                or classify(
+                    stage=stage_before,
+                    transcript=transcript,
+                    instruction=instruction,
+                    history=previous_history,
+                    unclear_count=self.unclear_count,
+                    current_question_id=self.question_id,
+                ),
+                timeout=18.0,
+            )
+            llm_ms = round((time.monotonic() - llm_started) * 1000)
+            if task_id != self.current_task_id:
+                return
+            # Let brief pauses resolve while inference is in flight.
+            if stage_before in {Stage.CONSENT, Stage.AGE}:
+                # A short final can cover only the beginning of a longer VAD turn.
+                # Keep the gate closed while the remaining speech is transcribed.
+                if isinstance(frame.result, dict) and len(self.fragments) == 1:
+                    utterance = frame.result.get("data", {}).get("utterance", {})
+                    duration = utterance.get("end", 0) - utterance.get("start", 0)
+                    if speech_ended - speech_started - duration > 0.45:
+                        await asyncio.sleep(max(0, llm_started + 1.6 - time.monotonic()))
+            else:
+                # Incomplete thoughts get a longer window to resume before clarification.
+                # A complete first clause may be followed by a reflective pause.
+                # Let VAD cancel before committing the first opinion or a clarification.
+                hold = (
+                    1.25
+                    if decision.intent == "unclear"
+                    else max(1.15 if stage_before == Stage.OPENING else 0.30, self.pause_window)
+                )
+                await asyncio.sleep(max(0, started + hold - time.monotonic()))
+            if task_id != self.current_task_id or self.speaking:
+                return
+            self.last_speech_end = None
+            self.pause_window = max(0.30, self.pause_window * 0.85)
+            self.fragments.clear()
+            self.last_speech_start = None
+
+            correction_target = (
+                decision.correction_question_id
+                if decision.intent == "correction"
+                and decision.correction_question_id in self.flow.answer_status
+                else None
+            )
+            logger.info("Timing intent %.3f %s", time.monotonic(), decision.intent)
+            participant_question_id = correction_target or self.question_id
+            transition = self.flow.transition(
+                decision.intent,
+                transcript,
+                early_answer=(stage_before == Stage.AGE and decision.early_answer),
+                correction_question_id=correction_target,
+            )
+            self.unclear_count = self.flow.clarifications
+            if stage_before in {Stage.CONSENT, Stage.AGE}:
+                question = (
+                    "vaccine_perceptions"
+                    if stage_before == Stage.AGE
+                    and decision.intent == "adult"
+                    and decision.early_answer
+                    else stage_before.value
+                )
+                self.pending_gate_turns.append(
+                    PendingGateTurn(
+                        "participant",
+                        transcript,
+                        question,
+                        language,
+                        speech_started,
+                        speech_ended,
+                    )
+                )
+            if (
+                self.record is None
+                and not transition.persist
+                and stage_before in {Stage.CONSENT, Stage.AGE}
+                and self.flow.stage != Stage.CLOSED
+            ):
+                gate_prompt_start = time.monotonic()
+                self.pending_gate_turns.append(
+                    PendingGateTurn(
+                        "agent",
+                        decision.reply,
+                        transition.question_id or self.flow.stage.value,
+                        "ln",
+                        gate_prompt_start,
+                        gate_prompt_start,
+                    )
+                )
+            if transition.persist and self.record is None and self.flow.adult_confirmed:
+                self.record = CallRecord(
+                    self.output_dir,
+                    started_at=self.session_started_at,
+                    clock_origin=self.session_started,
+                )
+                for pending in self.pending_gate_turns:
+                    turn = self.record.add_turn(
+                        pending.question_id,
+                        pending.speaker,
+                        pending.text,
+                        pending.language,
+                        start_monotonic=pending.start_monotonic,
+                        end_monotonic=pending.end_monotonic,
+                    )
+                    turn.interrupted = pending.interrupted
+                    turn.delivery = pending.delivery
+                self.pending_gate_turns.clear()
+            elif (
+                self.record is not None
+                and stage_before not in {Stage.CONSENT, Stage.AGE}
+                and transition.outcome != "withdrawn"
+            ):
+                participant_turn = self.record.add_turn(
+                    participant_question_id,
+                    "participant",
+                    transcript,
+                    language,
+                    start_monotonic=speech_started,
+                    end_monotonic=speech_ended,
+                )
+                participant_turn.delivery = "complete"
+                if decision.intent == "correction":
+                    previous_turn = next(
+                        (
+                            item
+                            for item in reversed(self.record.turns[:-1])
+                            if item.speaker == "participant"
+                            and item.question_id == participant_question_id
+                        ),
+                        None,
+                    )
+                    if previous_turn is not None:
+                        participant_turn.corrects_turn_id = previous_turn.turn_id
+                if decision.intent != "stop":
+                    self.record.checkpoint()
+
+            if transition.outcome != "withdrawn":
+                self.history.append(
+                    {
+                        "speaker": "participant",
+                        "question_id": participant_question_id or stage_before.value,
+                        "text": transcript,
+                    }
+                )
+            self.question_id = transition.question_id
+            if self.record is not None and transition.outcome != "withdrawn":
+                agent_turn = self.record.add_turn(
+                    transition.question_id, "agent", decision.reply, "ln"
+                )
+                metric = {
+                    "turn_id": agent_turn.turn_id,
+                    "response_kind": "dynamic",
+                    "clock_source": "server_monotonic_proxy",
+                    "stage_offsets_ms": {
+                        "speech_end_to_final_transcript_ms": self.pending_stt_ms,
+                        "llm_ms": llm_ms,
+                        "hold_ms": max(0, round((time.monotonic() - llm_started) * 1000) - llm_ms),
+                    },
+                    "response_ms": None,
+                    "interruption_stop_ms": None,
+                    "failure": None,
+                }
+                self.record.metrics.append(metric)
+                self.record.checkpoint()
+                self.active_turn_metric = metric
+                self.pending_agent_turn = agent_turn
+                self.pending_agent_text = decision.reply
+                self.pending_agent_kind = "interview"
+                self.agent_tts_active = True
+                self.agent_was_interrupted = False
+                self.pending_tts_stopped = asyncio.Event()
+                self.pending_tts_start = time.monotonic()
+            elif (
+                transition.outcome is None
+                and self.record is None
+                and stage_before in {Stage.CONSENT, Stage.AGE}
+            ):
+                self.pending_agent_text = decision.reply
+                self.pending_agent_kind = "gate"
+                self.agent_tts_active = True
+                self.agent_was_interrupted = False
+                self.pending_tts_stopped = asyncio.Event()
+            if self.flow.stage == Stage.CLOSED:
+                outcome = self.flow.outcome or "incomplete"
+                if outcome == "completed":
+                    tts_stopped = self.pending_tts_stopped
+                    await self._speak(decision.reply)
+                    if tts_stopped is not None:
+                        try:
+                            await asyncio.wait_for(tts_stopped.wait(), timeout=15.0)
+                        except TimeoutError:
+                            logger.warning("Final TTS completion was not observed")
+                    await self._close(self.flow.outcome or outcome)
+                else:
+                    await self._close(outcome, closing_tts_text=decision.reply)
+                    self.pending_tts_stopped = asyncio.Event()
+                    self.pending_agent_text = decision.reply
+                    self.pending_agent_kind = "closing"
+                    self.agent_tts_active = True
+                    self.agent_was_interrupted = False
+                    await self._speak(decision.reply)
+                    try:
+                        await asyncio.wait_for(self.pending_tts_stopped.wait(), timeout=15.0)
+                    except TimeoutError:
+                        logger.warning("Final TTS completion was not observed")
+                await self._stop_pipeline()
+                return
+            await self._speak(decision.reply)
+        except asyncio.CancelledError:
+            # A canceled inference does not invalidate the previous reply.
+            raise
+        except Exception as exc:
+            logger.exception("Interview turn failed")
+            if self.record:
+                self.record.extraction_status = "pending"
+            self.flow.stage = Stage.CLOSED
+            self.flow.outcome = "incomplete"
+            await self._close("incomplete", error=type(exc).__name__)
+            await self._stop_pipeline()
+
+    async def _stop_pipeline(self) -> None:
+        if self.runner_task is None or self.pipeline_stop_requested:
+            return
+        self.pipeline_stop_requested = True
+        await self.runner_task.stop_when_done()
+
+    def _instruction(self, stage: Stage) -> str:
+        if stage == Stage.CONSENT:
+            return (
+                "Classify clear consent, refusal, stop, or uncertainty. A yes advances to age "
+                "eligibility. A refusal or stop ends immediately. For unclear consent ask one "
+                "clear clarification."
+            )
+        if stage == Stage.AGE:
+            return (
+                "Classify whether the participant explicitly confirms being at least 18, is "
+                "under 18, wants to stop, or is unclear. Only explicit adult confirmation "
+                "advances to the first interview question."
+            )
+        if stage == Stage.OPENING:
+            return (
+                "Classify answer, correction, skip, stop or uncertainty. For an answer, ask "
+                "one short follow-up about the experiences or information that shaped this view."
+            )
+        if stage == Stage.FOLLOW_UP:
+            return (
+                "Classify answer, correction, skip, stop or uncertainty. Then ask whether the "
+                "participant would like to add anything else."
+            )
+        if stage == Stage.FINAL_QUESTION:
+            return "Classify answer, correction, skip, stop or uncertainty, then close warmly."
+        return "Close warmly."
+
+    async def _close(
+        self,
+        outcome: str,
+        error: str | None = None,
+        *,
+        closing_tts_text: str = "",
+    ) -> None:
+        if self.record and self.record.ended_at:
+            return
+        if isinstance(self.luna, LunaInterviewer) and outcome != "withdrawn":
+            await self.luna.finish_usage()
+        if self.record is None:
+            self.pending_gate_turns.clear()
+            self.history.clear()
+            self.record = CallRecord(self.output_dir)
+            self.record.usage.extend(
+                self.usage_estimates(extra_tts_characters=len(closing_tts_text))
+            )
+            self.record.finish(
+                outcome,
+                consent=self.flow.consent_confirmed,
+                adult_confirmed=self.flow.adult_confirmed,
+            )
+            return
+        if error:
+            logger.warning("Closing call after provider or model failure: %s", error)
+        if outcome == "completed":
+            try:
+                payload = [
+                    {
+                        "turn_id": turn.turn_id,
+                        "question_id": turn.question_id or "",
+                        "speaker": turn.speaker,
+                        "text": turn.text,
+                    }
+                    for turn in self.record.turns
+                ]
+                extraction = await asyncio.wait_for(
+                    self.luna.extract(
+                        payload,
+                        answers=self.flow.answers,
+                        answer_status=self.flow.answer_status,
+                    ),
+                    timeout=8.0,
+                )
+                self.record.findings = [finding.model_dump() for finding in extraction.findings]
+                self.record.extraction_status = "complete"
+            except Exception:
+                logger.exception("Post-call extraction failed")
+                self.record.extraction_status = "failed"
+        self.record.usage.extend(self.usage_estimates(extra_tts_characters=len(closing_tts_text)))
+        self.record.finish(
+            outcome,
+            consent=self.flow.consent_confirmed,
+            adult_confirmed=self.flow.adult_confirmed,
+        )
+        if outcome in {"declined", "ineligible", "unconfirmed", "withdrawn"}:
+            self.pending_gate_turns.clear()
+            self.history.clear()
+
+    async def handle_tts_error(self) -> None:
+        logger.error("Text-to-speech processor reported an error")
+        terminal_outcome = self.flow.outcome if self.flow.stage == Stage.CLOSED else None
+        if terminal_outcome is None:
+            self.flow.stage = Stage.CLOSED
+            self.flow.outcome = "incomplete"
+        if self.pending_agent_turn is not None:
+            self.pending_agent_turn.delivery = "unknown"
+            if self.active_turn_metric is not None:
+                self.active_turn_metric["failure"] = "tts"
+        self.agent_tts_active = False
+        self.agent_was_interrupted = False
+        self.pending_agent_text = None
+        self.pending_agent_turn = None
+        self.pending_agent_kind = None
+        if self.pending_tts_stopped is not None:
+            self.pending_tts_stopped.set()
+        if terminal_outcome is None:
+            await self._close("incomplete", error="tts")
+        await self._stop_pipeline()
+
+    async def _speak(self, text: str) -> None:
+        if self.playback and await self.playback.replay(text):
+            logger.info("Timing prompt cache hit")
+            return
+        await self.push_frame(
+            TTSSpeakFrame(text, append_to_context=False), FrameDirection.DOWNSTREAM
+        )
+        self.tts_submitted_characters += len(text)
+
+    def usage_estimates(self, *, extra_tts_characters: int = 0) -> list[dict[str, Any]]:
+        usage = list(self.luna.drain_usage())
+        tts_characters = self.tts_submitted_characters + extra_tts_characters
+        usage.append(
+            {
+                "provider": "elevenlabs",
+                "model": os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
+                "unit": "characters_submitted",
+                "quantity": tts_characters,
+                "currency": "USD",
+                "cost": round(tts_characters * 0.04 / 1000, 6),
+                "basis": "estimated_from_published_rate",
+            }
+        )
+        audio_seconds = max(0.0, time.monotonic() - self.session_started)
+        usage.append(
+            {
+                "provider": "gladia",
+                "model": os.getenv("GLADIA_MODEL", "solaria-1"),
+                "unit": "session_seconds",
+                "quantity": round(audio_seconds, 3),
+                "currency": "EUR",
+                "cost": round(audio_seconds * 0.43 / 3600, 6),
+                "basis": "estimated_from_published_rate",
+            }
+        )
+        return usage
+
+    def observe_audio(self) -> None:
+        now = time.monotonic()
+        if self.active_turn_metric is not None and self.pending_tts_start is not None:
+            self.active_turn_metric["stage_offsets_ms"]["tts_first_audio_ms"] = round(
+                (now - self.pending_tts_start) * 1000
+            )
+            logger.info("Timing first_audio %.3f", now)
+            self.pending_tts_start = None
+        if self.pending_response_start is None or self.active_turn_metric is None:
+            return
+        if self.active_turn_metric["response_ms"] is None:
+            self.active_turn_metric["response_ms"] = round(
+                (now - self.pending_response_start) * 1000
+            )
+            self.pending_response_start = None
+
+    def observe_interruption(self) -> None:
+        if self.interruption_started is None:
+            return
+        if self.active_turn_metric is not None:
+            self.active_turn_metric["interruption_stop_ms"] = round(
+                (time.monotonic() - self.interruption_started) * 1000
+            )
+        self.interruption_started = None
+
+    def observe_tts_stopped(self) -> None:
+        if self.agent_tts_active:
+            if not self.agent_was_interrupted:
+                if self.pending_agent_kind == "consent":
+                    self.flow.mark_consent_disclosure_delivered()
+                if self.pending_agent_kind in {"consent", "gate"}:
+                    self._finish_pending_gate_turn(time.monotonic())
+                    if self.pending_gate_turns:
+                        self.pending_gate_turns[-1].delivery = "complete"
+                if self.pending_agent_turn is not None:
+                    self.pending_agent_turn.delivery = "complete"
+                    if self.record is not None:
+                        self.pending_agent_turn.end_ms = self.record.offset_ms()
+                if self.pending_agent_text:
+                    if self.pending_agent_turn is not None:
+                        question_id = self.pending_agent_turn.question_id
+                    elif self.pending_agent_kind in {"consent", "gate"} and self.pending_gate_turns:
+                        question_id = self.pending_gate_turns[-1].question_id
+                    else:
+                        question_id = None
+                    self.history.append(
+                        {
+                            "speaker": "agent",
+                            "question_id": question_id or "unknown",
+                            "text": self.pending_agent_text,
+                        }
+                    )
+            if self.pending_agent_kind == "interview" and self.record is not None:
+                self.record.checkpoint()
+            self.agent_tts_active = False
+            self.agent_was_interrupted = False
+            self.pending_agent_text = None
+            self.pending_agent_turn = None
+            self.pending_agent_kind = None
+            if self.pending_tts_stopped is not None:
+                self.pending_tts_stopped.set()
+
+    def _finish_pending_gate_turn(self, ended_at: float) -> None:
+        if not self.pending_gate_turns:
+            return
+        pending = self.pending_gate_turns[-1]
+        if pending.speaker == "agent":
+            pending.end_monotonic = max(pending.start_monotonic, ended_at)
+
+
+# Only complete outgoing fixed prompts, scoped to this process and voice.
+_PROMPTS: dict[tuple, tuple] = {}
+
+
+class LatencyTap(FrameProcessor):
+    def __init__(self, controller: InterviewController) -> None:
+        super().__init__()
+        self.controller = controller
+        controller.playback = self
+        self.key = None
+        self.parts = []
+
+    async def replay(self, text):
+        self.parts = []
+        self.key = None
+        if self.controller.pending_agent_kind not in {"interview", "gate", "consent"}:
+            return False
+        key = (os.getenv("ELEVENLABS_MODEL"), os.getenv("ELEVENLABS_VOICE_ID"), "ln", text)
+        parts = _PROMPTS.get(key)
+        if not parts:
+            self.key = key
+            return False
+        self.controller.observe_audio()
+        await self.push_frame(TTSStartedFrame())
+        for data, rate, channels in parts:
+            await self.push_frame(TTSAudioRawFrame(data, rate, channels))
+        await self.push_frame(TTSStoppedFrame())
+        return True
+
+    async def process_frame(self, frame: Any, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if isinstance(frame, (InterruptionFrame, ErrorFrame)):
+            self.key = None
+            self.parts.clear()
+        if isinstance(frame, TTSAudioRawFrame):
+            self.controller.observe_audio()
+            if self.key:
+                self.parts.append((frame.audio, frame.sample_rate, frame.num_channels))
+        if isinstance(frame, TTSStoppedFrame) and self.key:
+            if self.parts and self.controller.agent_tts_active and len(_PROMPTS) < 32:
+                _PROMPTS[self.key] = tuple(self.parts)
+            self.key = None
+            self.parts.clear()
+        if isinstance(frame, ErrorFrame):
+            await self.controller.handle_tts_error()
+        await self.push_frame(frame, direction)
+
+
+class _RetrySocket(AsyncWebSocketSession):  # type: ignore[misc]
+    """SDK 0.4 treats a handshake timeout as terminal before checking close codes."""
+
+    def _handle_error(self, err):
+        logger.warning(
+            "Gladia handshake attempt %s failed (%s)", self._connection_attempt, type(err).__name__
+        )
+        if isinstance(err, TimeoutError) and self._connection_attempt == 1:
+            # Keep the same socket session, URL and SDK acknowledgment buffer.
+            err = ConnectionError("Transient Gladia handshake timeout")
+        return super()._handle_error(err)
+
+    def _emit_open(self):
+        # SDK 0.4 predates finalize acknowledgments. Forward all other events.
+        if self.onmessage and not getattr(self, "_ack_filter", False):
+            original = self.onmessage
+
+            def receive(event):
+                try:
+                    message = json.loads(event["data"])
+                except (ValueError, TypeError):
+                    return original(event)
+                if isinstance(message, dict) and message.get("type") == "finalize":
+                    logger.info(
+                        "Timing finalize_ack %.3f finalized=%s",
+                        time.monotonic(),
+                        (message.get("data") or {}).get("finalized"),
+                    )
+                    return
+                return original(event)
+
+            self.onmessage = receive
+            self._ack_filter = True
+        super()._emit_open()
+        socket = self._ws
+        if socket:
+
+            async def monitor():
+                await socket.wait_closed()
+                logger.info("Gladia socket closed code=%s", socket.close_code)
+
+            self._monitor = asyncio.create_task(monitor())
+
+
+class TimedVAD(VADProcessor):
+    """Observe decoded PCM before Silero. Keep only boundary timestamps."""
+
+    last_signal = None
+
+    async def process_frame(self, frame, direction):
+        if isinstance(frame, InputAudioRawFrame):
+            now = time.monotonic()
+            if max(map(abs, array("h", frame.audio)), default=0) > 700:
+                if self.last_signal is None:
+                    logger.info("Timing decoded_start %.3f", now)
+                self.last_signal = now
+            elif self.last_signal is not None and now - self.last_signal >= 0.15:
+                logger.info("Timing decoded_end %.3f", self.last_signal)
+                self.last_signal = None
+        await super().process_frame(frame, direction)
+
+
+class LiveRecognition(GladiaSTTService):
+    def __init__(self, *, api_key: str, **kwargs):
+        super().__init__(api_key=api_key, **kwargs)
+        self._sdk_api_key = api_key
+        self._sdk_session = None
+        self._sdk_connected = asyncio.Event()
+        self._sdk_connection_error: Exception | None = None
+        self._sdk_stopping = False
+        self._sdk_terminal_code = None
+        self._final_ids: set[str] = set()
+
+    async def _connect(self):
+        for attempt in range(2):
+            self._sdk_connected.clear()
+            self._sdk_stopping = False
+            self._sdk_terminal_code = None
+            self._sdk_connection_error = None
+            try:
+                await self._start_sdk()
+                return
+            except RuntimeError:
+                transient = self._sdk_terminal_code == 3008 or (
+                    self._sdk_terminal_code == 1006
+                    and isinstance(self._sdk_connection_error, (TimeoutError, GladiaTimeout))
+                )
+                error = self._sdk_connection_error
+                if not attempt and getattr(error, "status", None) == 429:
+                    headers = getattr(error, "response_headers", None) or {}
+                    value = next((v for k, v in headers.items() if k.lower() == "retry-after"), "5")
+                    # A long or date-based cooldown exceeds our local startup budget.
+                    if not str(value).isdigit() or int(value) > 5:
+                        raise
+                    logger.warning("Gladia rate limited, cooling down before one retry")
+                    await asyncio.sleep(max(1, int(value)))
+                    continue
+                if attempt or not transient:
+                    raise
+                logger.warning("Gladia session creation timed out, retrying once")
+                await asyncio.sleep(0.3)
+
+    async def _start_sdk(self):
+        endpoint = os.getenv("GLADIA_API_URL")
+        if not endpoint:
+            configured = os.getenv("GLADIA_URL", "https://eu.api.gladia.io/v2/live")
+            parsed = urlsplit(configured)
+            path = parsed.path.removesuffix("/v2/live").rstrip("/")
+            endpoint = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+        sdk = GladiaClient(
+            api_key=self._sdk_api_key,
+            api_url=endpoint,
+            region=None,
+            ws_retry=WebSocketRetryOptions(
+                max_attempts_per_connection=5,
+                max_connections=6,
+                close_codes=[1006, 1012],
+            ),
+            http_timeout=5,
+            ws_timeout=4,
+        ).live_v2_async()
+        # Scope the transport override to this call. Never patch other providers.
+        factory = sdk._ws_client
+        factory.create_async_session = lambda url: _RetrySocket(
+            url, factory._retry, factory._timeout
+        )
+        settings = self._prepare_settings()
+        settings["sample_rate"] = self.sample_rate or 16000
+        settings["messages_config"] = {
+            "receive_partial_transcripts": True,
+            "receive_final_transcripts": True,
+        }
+        if os.getenv("GLADIA_VOCABULARY", "1") == "1":
+            settings["realtime_processing"] = {
+                **(settings.get("realtime_processing") or {}),
+                "custom_vocabulary": True,
+                "custom_vocabulary_config": {
+                    "vocabulary": [
+                        "mangwele",
+                        "lopitalo",
+                        "monganga",
+                        "bokono",
+                        "lisalisi",
+                        "mituna",
+                        "nazali",
+                        "ntina",
+                        "ngai",
+                        "mwana",
+                        "kobanga",
+                        "libota",
+                        "motema",
+                        "nakanisi",
+                        "makanisi",
+                        "bana",
+                    ]
+                },
+            }
+        request = LiveV2InitRequest.from_dict(settings)
+        self._sdk_session = sdk.start_session(request)
+        self._sdk_session.on("connecting", self._on_sdk_connecting)
+        self._sdk_session.on("connected", self._on_sdk_connected)
+        self._sdk_session.on("message", self._on_sdk_message)
+        self._sdk_session.on("error", self._on_sdk_error)
+        self._sdk_session.on("ended", self._on_sdk_ended)
+        try:
+            await asyncio.wait_for(self._sdk_connected.wait(), timeout=16)
+            if self._sdk_terminal_code is not None:
+                raise RuntimeError(f"Gladia startup failed ({self._sdk_terminal_code})")
+        except (asyncio.CancelledError, RuntimeError, TimeoutError) as exc:
+            await self._disconnect()
+            if not isinstance(exc, TimeoutError):
+                raise
+            if self._sdk_connection_error is None:
+                self._sdk_terminal_code = 1006
+                self._sdk_connection_error = exc
+            if self._sdk_connection_error:
+                raise RuntimeError("Gladia SDK could not connect") from self._sdk_connection_error
+            raise RuntimeError("Gladia SDK connection timed out") from exc
+        await self._call_event_handler("on_connected")
+
+    def _on_sdk_connecting(self, event):
+        logger.info("Gladia SDK websocket connection attempt %s", event.attempt)
+
+    def _on_sdk_connected(self, event):
+        logger.info("Gladia SDK websocket connected on attempt %s", event.attempt)
+        self._sdk_connected.set()
+
+    def _on_sdk_error(self, error: Exception):
+        self._sdk_connection_error = error
+        logger.warning(
+            "Gladia SDK attempt failed: %s status=%s",
+            type(error).__name__,
+            getattr(error, "status", None),
+        )
+
+    def _on_sdk_ended(self, ended):
+        logger.warning("Gladia SDK live session ended with code %s", ended.code)
+        if self._sdk_stopping or self._sdk_terminal_code is not None:
+            return
+        self._sdk_terminal_code = ended.code
+        if not self._sdk_connected.is_set():
+            self._sdk_connected.set()
+            return
+        if ended.code != 1000:
+            asyncio.create_task(
+                self.push_error(
+                    error_msg=f"Gladia SDK session ended ({ended.code})",
+                    force_treat_as_permanent=True,
+                )
+            )
+
+    async def _on_sdk_message(self, message):
+        if message.type != "transcript":
+            return
+        utterance = message.data.utterance
+        transcript = utterance.text
+        language = utterance.language
+        if message.data.is_final:
+            if message.data.id in self._final_ids:
+                return
+            self._final_ids.add(message.data.id)
+            logger.info("Timing transcript_final %.3f", time.monotonic())
+            await self.emit_stt_usage_metrics()
+            words = None
+            if self._settings.diarization:
+                words = [
+                    (word.word.strip(), getattr(word, "speaker", None))
+                    for word in utterance.words or []
+                ]
+            runs = self._diarized_runs(transcript, words)
+            await self._push_transcription_runs(runs, language=language, result=message.to_dict())
+            await self._handle_transcription(
+                transcript=transcript, is_final=True, language=language
+            )
+        else:
+            await self.push_frame(
+                InterimTranscriptionFrame(
+                    transcript, self._user_id, utc_now(), language, result=message.to_dict()
+                )
+            )
+
+    async def run_stt(self, audio: bytes):
+        if self._sdk_session is not None:
+            # The SDK retains the chunk before scheduling the socket write.
+            # During reconnect it can briefly report OPEN with no socket.
+            try:
+                self._sdk_session.send_audio(audio)
+            except RuntimeError as exc:
+                if str(exc) != "readyState is open but ws is not initialized":
+                    raise
+                logger.warning("SDK retained audio while replacing its socket")
+        yield None
+
+    async def _send_finalize(self):
+        if os.getenv("GLADIA_FINALIZE", "1") != "1" or self._sdk_stopping:
+            return
+        session = self._sdk_session
+        if session is None or session.status != "connected":
+            return
+        socket = session._ws
+        if socket and socket._ws:
+            # Let the SDK schedule preceding audio writes first. Never replay a
+            # boundary on a replacement connection or commit an interim result.
+            try:
+                socket.send('{"type":"finalize"}')
+                logger.info("Timing finalize_sent %.3f", time.monotonic())
+            except RuntimeError:
+                logger.warning("Finalize skipped during reconnect")
+
+    async def _send_keepalive(self, silence: bytes):
+        if self._sdk_session is not None:
+            self._sdk_session.send_audio(silence)
+
+    async def _send_stop_recording(self):
+        if self._sdk_session is not None:
+            self._sdk_session.stop_recording()
+
+    async def _disconnect(self):
+        self._sdk_stopping = True
+        if self._sdk_session is not None:
+            self._sdk_session.end_session()
+            self._sdk_session = None
+        await self._call_event_handler("on_disconnected")
+
+
+def trace_sender(sender):
+    """Log voiced packet boundaries on the same monotonic clock as the local peer."""
+    encode = sender._next_encoded_frame
+    last = None
+
+    async def timed(*args, **kwargs):
+        nonlocal last
+        packet = await encode(*args, **kwargs)
+        now = time.monotonic()
+        if packet and packet.audio_level is not None and packet.audio_level > -50:
+            if last is None:
+                logger.info("Timing encoded_start %.3f", now)
+            last = now
+        elif last is not None and now - last > 0.6:
+            logger.info("Timing encoded_end %.3f", last)
+            last = None
+        return packet
+
+    sender._next_encoded_frame = timed
+
+
+async def bot(runner_args: RunnerArguments) -> None:
+    load_dotenv()
+    if not isinstance(runner_args, SmallWebRTCRunnerArguments):
+        raise RuntimeError("This assignment supports local SmallWebRTC only.")
+    required = ["OPENAI_API_KEY", "GLADIA_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"]
+    missing = [name for name in required if not os.getenv(name)]
+    if missing:
+        raise RuntimeError(f"Missing .env values: {', '.join(missing)}")
+
+    # Local WebRTC only. Leave remote playback and benchmark clocks untouched.
+    for receiver in runner_args.webrtc_connection.pc.getReceivers():
+        if getattr(receiver.track, "kind", None) == "audio":
+            jitter = getattr(receiver, "_RTCRtpReceiver__jitter_buffer", None)
+            if getattr(jitter, "_keep", None) == 3:
+                jitter._keep = 0
+    for sender in runner_args.webrtc_connection.pc.getSenders():
+        if getattr(sender, "kind", None) == "audio" and hasattr(sender, "_next_encoded_frame"):
+            trace_sender(sender)
+    transport = SmallWebRTCTransport(
+        webrtc_connection=runner_args.webrtc_connection,
+        params=TransportParams(
+            audio_in_enabled=True, audio_out_enabled=True, audio_out_10ms_chunks=1
+        ),
+    )
+    await run_interview(transport)
+
+
+async def run_interview(transport):
+    """Run the same interview with WebRTC or the local PCM verification transport."""
+    vad = TimedVAD(
+        vad_analyzer=SileroVADAnalyzer(
+            params=VADParams(start_secs=0.032, stop_secs=0.128, min_volume=0.38, confidence=0.65)
+        )
+    )
+    stt = LiveRecognition(
+        api_key=os.environ["GLADIA_API_KEY"],
+        url=os.getenv("GLADIA_URL", "https://eu.api.gladia.io/v2/live"),
+        sample_rate=16000,
+        channels=1,
+        should_interrupt=False,
+        settings=GladiaSTTService.Settings(
+            model=os.getenv("GLADIA_MODEL", "solaria-1"),
+            language_config=LanguageConfig(
+                languages=["ln", "fr"],
+                code_switching=True,
+            ),
+            enable_vad=False,
+            endpointing=0.12,
+        ),
+    )
+    luna = LunaInterviewer(
+        api_key=os.environ["OPENAI_API_KEY"],
+        model=os.getenv("OPENAI_MODEL", "gpt-6-luna"),
+    )
+    controller = InterviewController(
+        luna,
+        Path(os.getenv("OUTPUT_DIR", "output")),
+    )
+    tts = ElevenLabsDialogueTTSService(
+        api_key=os.environ["ELEVENLABS_API_KEY"],
+        settings=ElevenLabsDialogueTTSService.Settings(
+            model=os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
+            voice=os.environ["ELEVENLABS_VOICE_ID"],
+            language="ln",
+        ),
+    )
+    controller.flush_output = lambda: flush_playback(transport)
+    pipeline = Pipeline(
+        [
+            transport.input(),
+            vad,
+            stt,
+            controller,
+            tts,
+            LatencyTap(controller),
+            transport.output(),
+        ]
+    )
+    task = PipelineTask(
+        pipeline,
+        setup_timeout_secs=45,
+        idle_timeout_secs=60,
+        params=PipelineParams(
+            allow_interruptions=True,
+            enable_metrics=True,
+            enable_usage_metrics=True,
+        ),
+    )
+    controller.runner_task = task
+    controller.media_ready = asyncio.Event()
+
+    media_connected = asyncio.Event()
+    recognition_connected = asyncio.Event()
+
+    @stt.event_handler("on_connected")
+    async def recognition_ready(service):
+        recognition_connected.set()
+        if media_connected.is_set():
+            controller.media_ready.set()
+
+    @transport.event_handler("on_client_connected")
+    async def connected(transport, client):
+        media_connected.set()
+        if recognition_connected.is_set():
+            controller.media_ready.set()
+
+    @task.event_handler("on_pipeline_error")
+    async def failed(worker, frame):
+        if not controller.pipeline_stop_requested:
+            await worker.cancel()
+
+    @transport.event_handler("on_client_disconnected")
+    async def disconnected(transport, client):
+        if not controller.pipeline_stop_requested:
+            await task.cancel()
+
+    try:
+        await PipelineRunner().run(task)
+    finally:
+        controller.cancel_preview()
+        if controller.turn_task and not controller.turn_task.done():
+            controller.turn_task.cancel()
+            await asyncio.gather(controller.turn_task, return_exceptions=True)
+        if not controller.record or not controller.record.ended_at:
+            await controller._close("incomplete")
+        await luna.client.close()
+
+
+if __name__ == "__main__":
+    main()
