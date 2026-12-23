@@ -1276,6 +1276,12 @@ def interview_vad():
     )
 
 
+def recognition_languages():
+    if os.getenv("GLADIA_LINGALA_ONLY") == "1":
+        return LanguageConfig(languages=["ln"], code_switching=False)
+    return LanguageConfig(languages=["ln", "fr"], code_switching=True)
+
+
 async def run_interview(transport, *, on_stage=None):
     """Run the same interview with WebRTC or the local PCM verification transport."""
     vad = TimedVAD(vad_analyzer=interview_vad())
@@ -1287,10 +1293,7 @@ async def run_interview(transport, *, on_stage=None):
         should_interrupt=False,
         settings=GladiaSTTService.Settings(
             model=os.getenv("GLADIA_MODEL", "solaria-1"),
-            language_config=LanguageConfig(
-                languages=["ln", "fr"],
-                code_switching=True,
-            ),
+            language_config=recognition_languages(),
             enable_vad=False,
             endpointing=0.12,
         ),

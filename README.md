@@ -31,6 +31,8 @@ For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 
+For a Lingala-only caller, run `docker compose exec -T -e GLADIA_LINGALA_ONLY=1 agent python -u - --execute --pcm lingala < scripts/check_webrtc.py`. This local audio check disables French recognition and uses the interview stage to repeat unclear gate answers. Use the default WebRTC check for code-switching and interruption.
+
 ## Design and limitations
 
 Python enforces consent, adult eligibility, interview order and withdrawal. Pipecat connects Gladia real-time speech recognition, GPT-6 Luna turn decisions and ElevenLabs speech output. Silero VAD detects speech onset. Calls write a structured JSON record and do not save audio.

@@ -1003,3 +1003,14 @@ async def test_inflight_preview_timeout_uses_final_once(tmp_path):
     luna.turn.assert_awaited_once()
     assert c.flow.stage == Stage.FOLLOW_UP
     assert len(c.record.turns) == 2
+
+
+def test_lingala_only_requires_explicit_selection(monkeypatch):
+    from humantruths_agent.bot import recognition_languages
+
+    monkeypatch.delenv("GLADIA_LINGALA_ONLY", raising=False)
+    mixed = recognition_languages()
+    assert mixed.languages == ["ln", "fr"] and mixed.code_switching
+    monkeypatch.setenv("GLADIA_LINGALA_ONLY", "1")
+    single = recognition_languages()
+    assert single.languages == ["ln"] and not single.code_switching
