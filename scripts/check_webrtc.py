@@ -19,7 +19,7 @@ FRAME_BYTES = SAMPLES * 2
 
 
 async def synthesize_caller_audio(client, values, text, language):
-    voice_id = values["ELEVENLABS_VOICE_ID"]
+    voice_id = values.get("ELEVENLABS_CALLER_VOICE_ID") or values["ELEVENLABS_VOICE_ID"]
     url = (
         "https://api.elevenlabs.io/v1/text-to-speech/"
         + quote(voice_id, safe="")

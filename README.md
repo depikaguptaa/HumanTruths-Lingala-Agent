@@ -25,6 +25,8 @@ Use fictional answers. The selected transcription provider receives microphone a
 
 ## Verify without a microphone
 
+The example configuration gives the synthetic caller a separate voice. In an existing setup, copy `ELEVENLABS_CALLER_VOICE_ID` from `.env.example` into `.env` and run `docker compose up -d`. Leave it blank to reuse the interviewer voice. This setting only affects the synthetic caller.
+
 With the server running, open a second terminal in the repository root. This command uses paid APIs and sends synthetic caller audio through WebRTC inside the container.
 
 ```sh
@@ -58,7 +60,7 @@ For a separate, model-driven conversation, use the same command with `--edge-cas
 
 The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
 
-For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [uv](https://docs.astral.sh/uv/) installed. These tests require no API keys.
+For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. These tests require no API keys.
 
 ## Output
 
@@ -78,4 +80,4 @@ In Docker, the scripted Lingala/French interview completed with five findings th
 
 The consent retest used a rebuilt Docker image. Both ambiguous replies were classified as unclear and the call ended unconfirmed. A clear refusal ended as declined. Neither call stored participant turns. Combining these two retests with the earlier rich, minor, conflicting-age and withdrawal cases gave six expected outcomes in six cases.
 
-The caller and agent used the same synthetic voice. No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, such as gender in the sample. Check them against the cited turns. Provider failures can leave a call incomplete.
+The measured calls and checked-in sample used the same voice for both sides. No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, such as gender in the sample. Check them against the cited turns. Provider failures can leave a call incomplete.
