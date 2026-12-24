@@ -650,6 +650,7 @@ async def main():
             "hallucination",
             "interruption",
             "thinking_pause",
+            "walkthrough",
             "code_switch",
             "prompt_injection",
         ],

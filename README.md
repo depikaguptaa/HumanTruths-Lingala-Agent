@@ -2,6 +2,16 @@
 
 A local Python and Pipecat agent conducts a short interview about vaccine perceptions in Lingala. It asks for verbal consent, checks that the participant is at least 18, asks an open question and a follow-up, then closes the interview. Participants can switch to French, interrupt, skip a question or stop.
 
+In the [sample interview](output/sample-call.json), the caller first names their family as the main influence on their vaccination decisions. They interrupt the next question in French to clarify that they mainly follow their doctor’s advice. The record preserves the first answer, marks the interrupted prompt, and cites the correction in the final finding.
+
+Check those links without credentials or a microphone.
+
+```sh
+python3 scripts/verify_sample.py output/sample-call.json
+```
+
+This checks the saved record’s structure. It does not replay the audio or assess Lingala fluency.
+
 ## Run locally
 
 You need Docker with Compose and API access to OpenAI Responses and ElevenLabs live transcription and text-to-dialogue. The app runs locally. Both the browser and synthetic calls use paid APIs.
@@ -38,6 +48,14 @@ docker compose exec -T agent python -u - --execute --pcm --edge-case natural dyn
 Use `--edge-case correction`, `medical_advice`, `hallucination`, `interruption`, `thinking_pause`, `code_switch` or `prompt_injection` to run one focused behavior at a time. These calls make extra paid model and caller TTS requests. Caller simulator usage is printed separately and is not included in the agent call's cost estimate. Fixed scenarios remain available for repeatable protocol and audio regression checks.
 The simulator varies between a parent, shift worker and grandparent. Set `CALLER_PERSONA` to `parent`, `worker` or `grandparent` for a specific profile. Correction, medical advice and hallucination scenarios require the parent. Review the transcript to verify the intended behavior occurred.
 
+To verify the correction in the [sample record](output/sample-call.json), run the controlled PCM scenario. It injects a pause in the first research answer and starts the correction during agent playback. The harness checks for an interrupted agent turn and checks that the decision-source finding cites the correction.
+
+```sh
+docker compose exec -T agent python -u - --execute --pcm rich < scripts/check_webrtc.py
+```
+
+For a separate, model-driven conversation, use the same command with `--edge-case walkthrough dynamic` in place of `rich`. Inspect the resulting record and console output to see which behaviors occurred.
+
 The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
 
 For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [uv](https://docs.astral.sh/uv/) installed. These tests require no API keys.
@@ -56,6 +74,8 @@ If theme extraction fails, `answers_only` preserves the original answers and evi
 
 Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna classifies each answer and generates a brief acknowledgment and a grounded research follow-up in the same request. Python keeps the interview stage and finding IDs, controls consent and adult eligibility, and falls back to an approved question if the generated follow-up is invalid. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
 
-I ran the scripted `rich` and `advice` interviews over local PCM and compared the transcripts and findings with the caller scripts. Both completed. Across 17 replies, the median gap from the caller’s last voiced frame to the first audible reply was 1,627 ms and p95 was 1,825 ms. Playback stopped 128 ms after the interruption in the sample. Browser timing can differ.
+In Docker, the scripted Lingala/French interview completed with five findings that matched the scripted answers. Across its 11 replies, the median gap from the caller’s last voiced frame to first reply audio was 1,657 ms and p95 was 2,150 ms. The harness measured a 144 ms interruption stop. The separate checked-in sample measured 99 ms. Browser timing can differ.
+
+The consent retest used a rebuilt Docker image. Both ambiguous replies were classified as unclear and the call ended unconfirmed. A clear refusal ended as declined. Neither call stored participant turns. Combining these two retests with the earlier rich, minor, conflicting-age and withdrawal cases gave six expected outcomes in six cases.
 
 The caller and agent used the same synthetic voice. No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, such as gender in the sample. Check them against the cited turns. Provider failures can leave a call incomplete.

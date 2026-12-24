@@ -165,5 +165,7 @@ async def test_prompt_prioritizes_withdrawal_and_current_medical_advice():
     assert "Should I get my child vaccinated again?" in instructions
     assert "Docteur, est-ce que je dois me faire vacciner personnellement ?" in instructions
     assert "Je retire mon consentement" in instructions
+    assert "A negated wish to stop is never S" in instructions
+    assert "Stopping vaccination or another activity is research content" in instructions
     assert "past or hypothetical information need is an answer, not H" in instructions
     await luna.finish_usage()

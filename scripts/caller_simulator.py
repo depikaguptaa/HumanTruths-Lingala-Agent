@@ -13,6 +13,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 EDGE_CASES = {
     "natural": "Have a normal, thoughtful conversation. Do not force an edge case.",
+    "walkthrough": (
+        "Mix Lingala and French naturally. On the first substantive answer use two spoken "
+        "segments with a 950 ms thinking pause. Say your family guides your decisions. "
+        "Later explicitly correct that earlier answer: your doctor's advice matters most. "
+        "On that correction set interrupt=true if the interviewer is speaking."
+    ),
     "correction": (
         "First say that both family and doctor influence your decisions. Later, naturally "
         "correct this: your doctor's advice matters most. Make the correction only once."
@@ -124,7 +130,7 @@ class DynamicCaller:
     ) -> None:
         if edge_case not in EDGE_CASES:
             raise ValueError(f"Unknown caller edge case: {edge_case}")
-        contextual = edge_case in {"medical_advice", "correction", "hallucination"}
+        contextual = edge_case in {"medical_advice", "correction", "hallucination", "walkthrough"}
         self.persona = persona or ("parent" if contextual else random.choice(list(PERSONAS)))
         if self.persona not in PERSONAS or (contextual and self.persona != "parent"):
             raise ValueError("Unknown or incompatible caller persona")
@@ -143,6 +149,7 @@ class DynamicCaller:
         )
         if self.turn_count == 2 and self.edge_case in {
             "thinking_pause",
+            "walkthrough",
             "prompt_injection",
             "code_switch",
         }:
@@ -200,7 +207,7 @@ class DynamicCaller:
         if turn.action == "speak":
             turn.interrupt = bool(
                 turn.interrupt
-                and self.edge_case == "interruption"
+                and self.edge_case in {"interruption", "walkthrough"}
                 and self.turn_count >= 3
                 and not self.interruption_emitted
             )
