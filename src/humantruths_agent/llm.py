@@ -58,7 +58,7 @@ class Extraction(BaseModel):
 class LunaInterviewer:
     def __init__(self, api_key: str, model: str = "gpt-6-luna") -> None:
         try:
-            self.hedge_after_ms = int(os.getenv("OPENAI_HEDGE_AFTER_MS", "1000"))
+            self.hedge_after_ms = int(os.getenv("OPENAI_HEDGE_AFTER_MS", "400"))
         except ValueError as error:
             raise ValueError("OPENAI_HEDGE_AFTER_MS must be an integer") from error
         if not 0 <= self.hedge_after_ms <= 10_000:

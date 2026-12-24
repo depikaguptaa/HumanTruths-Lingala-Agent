@@ -27,7 +27,7 @@ If WebRTC audio is unavailable, run the same scenario through local PCM with Ele
 docker compose exec -T agent python -u - --execute --pcm interrupt < scripts/check_webrtc.py
 ```
 
-The check expects a completed interview, extracted answers and an interrupted agent turn. It prints the call ID and timing measurements.
+The interruption check expects a completed interview, extracted answers and an interrupted agent turn. The Lingala-only check runs without an intentional interruption. It prints the call ID and timing measurements.
 
 For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [uv](https://docs.astral.sh/uv/) installed. These tests require no API keys.
 
@@ -45,6 +45,6 @@ If theme extraction fails, `answers_only` preserves the original answers and evi
 
 Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna interprets each answer and selects a follow-up. Python controls question order and requires explicit consent and adult confirmation before the interview. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
 
-I compared synthetic transcripts and findings with the scripted answers, including mixed French and Lingala, pauses and interruptions. All 14 scenarios reached their expected outcomes. The local PCM harness measured 1,290 ms median and 2,300 ms p95 across 56 replies, including cached prompts. Playback stopped in 90 to 126 ms across three interruptions.
+In one Docker run, all 16 scripted scenarios reached their expected outcomes, including refusal, withdrawal, pauses, interruptions, corrections and requests for medical advice. I compared transcripts and findings with the scripts. The local PCM harness measured 1,497 ms median and 2,916 ms p95 across 69 replies, including cached prompts. Playback stopped in 102 to 124 ms across three interruptions.
 
-These results come from one run with a 400 ms backup request delay. Caller audio varies between runs. No native Lingala speaker reviewed pronunciation or transcription. Persistent provider failures can leave a call incomplete.
+The caller and agent used the same synthetic voice. No native Lingala speaker reviewed the language quality. Results can vary with the voice, network and providers. One missed transcript required a repeat after a Scribe disconnect. Persistent failures can leave an interview incomplete.
