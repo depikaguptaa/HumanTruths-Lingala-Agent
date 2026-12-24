@@ -94,4 +94,13 @@ In Docker, the scripted Lingala/French interview completed with five findings th
 
 The consent retest used a rebuilt Docker image. Both ambiguous replies were classified as unclear and the call ended unconfirmed. A clear refusal ended as declined. Neither call stored participant turns. Combining these two retests with the earlier rich, minor, conflicting-age and withdrawal cases gave six expected outcomes in six cases.
 
+### Conversation checks
+
+| Behavior | Verified evidence |
+| --- | --- |
+| Silence | Controller tests verify one reminder before consent, then closure as unconfirmed. No reminder is sent while the participant is speaking. |
+| Unfinished answers | Controller tests verify that fragments are joined after a 900 ms pause and that a first opinion survives a pause of about one second. The scripted Docker call also completed with both parts of the opinion and no premature reply detected. |
+| Replies interrupted by new speech | Controller tests verify cancellation at five interview stages, WebRTC buffer flushing, and speculative transcript matching. The controlled Docker call also stopped playback and preserved the correction. A model reply arriving late after cancellation was not tested independently. |
+| Backchannels | The audio test checks that echo is suppressed and overlapping input is preserved. Short acknowledgments such as “mm-hm” during agent speech have not been separately validated. |
+
 The measured calls and checked-in sample used the same voice for both sides. No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, such as gender in the sample. Check them against the cited turns. Provider failures can leave a call incomplete.
