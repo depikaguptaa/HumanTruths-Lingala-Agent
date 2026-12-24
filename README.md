@@ -44,7 +44,7 @@ For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [
 
 ## Output
 
-[Sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic caller speaking Lingala. It shows the transcript, answers, themes, supporting turn IDs and timings. Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
+[Sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic caller switching between Lingala and French in the `rich` scenario. The caller interrupts to correct whose advice they follow. The `decision_source` finding cites the correction. It shows the transcript, answers, themes, supporting turn IDs and timings. Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 
@@ -56,6 +56,6 @@ If theme extraction fails, `answers_only` preserves the original answers and evi
 
 Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna classifies each answer and generates a brief acknowledgment and a grounded research follow-up in the same request. Python keeps the interview stage and finding IDs, controls consent and adult eligibility, and falls back to an approved question if the generated follow-up is invalid. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
 
-In an earlier Docker run before personalized follow-ups, all 16 scripted scenarios reached their expected outcomes, including refusal, withdrawal, pauses, interruptions, corrections and requests for medical advice. I compared transcripts and findings with the scripts. The local PCM harness measured 1,497 ms median and 2,916 ms p95 across 69 replies, including cached prompts. Playback stopped in 102 to 124 ms across three interruptions.
+I ran the scripted `rich` and `advice` interviews over local PCM and compared the transcripts and findings with the caller scripts. Both completed. Across 17 replies, the median gap from the caller’s last voiced frame to the first audible reply was 1,627 ms and p95 was 1,825 ms. Playback stopped 128 ms after the interruption in the sample. Browser timing can differ.
 
-The caller and agent used the same synthetic voice. No native Lingala speaker reviewed the language quality. Results can vary with the voice, network and providers. One missed transcript required a repeat after a Scribe disconnect. Persistent failures can leave an interview incomplete.
+The caller and agent used the same synthetic voice. No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, such as gender in the sample. Check them against the cited turns. Provider failures can leave a call incomplete.
