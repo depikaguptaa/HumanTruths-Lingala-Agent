@@ -158,6 +158,7 @@ class InterviewController(FrameProcessor):
         self.pending_agent_kind: str | None = None
         self.pending_tts_stopped: asyncio.Event | None = None
         self.agent_tts_active = False
+        self.interrupted_question: str | None = None
         self.agent_was_interrupted = False
         self.tts_submitted_characters = 0
         self.playback = None
@@ -295,6 +296,8 @@ class InterviewController(FrameProcessor):
             self.last_final_transcript_at = None
             self.last_speech_start = self.last_speech_start or speech_started
             self.interruption_started = speech_started if self.agent_tts_active else None
+            if self.agent_tts_active and self.pending_agent_kind == "interview":
+                self.interrupted_question = self.pending_agent_text
             self.current_task_id += 1
             if self.turn_task and not self.turn_task.done():
                 self.turn_task.cancel()
@@ -464,12 +467,14 @@ class InterviewController(FrameProcessor):
         )
         llm_dispatch_ms = round((llm_started - started) * 1000)
         previous_history = list(self.history)
+        interrupted_question = self.interrupted_question
         language = str(frame.language or "unknown")
         try:
             instruction = self._instruction(stage_before)
             preview = (
                 self.preview
-                if self.preview_key == (stage_before, preview_text(transcript))
+                if not interrupted_question
+                and self.preview_key == (stage_before, preview_text(transcript))
                 else None
             )
             if preview is not None:
@@ -485,6 +490,8 @@ class InterviewController(FrameProcessor):
             async with asyncio.timeout(18):
                 decision = None
                 options = {"checking_identity": True} if self.flow.checking_identity else {}
+                if interrupted_question:
+                    options["interrupted_question"] = interrupted_question
                 if preview is not None and isinstance(self.luna, LunaInterviewer):
                     # Only a matching final can promote a speculative request.
                     options["preview"] = preview
@@ -541,6 +548,23 @@ class InterviewController(FrameProcessor):
             self.pause_window = max(0.30, self.pause_window * 0.85)
             self.fragments.clear()
             self.last_speech_start = None
+
+            self.interrupted_question = None
+            if decision.intent == "backchannel" and interrupted_question:
+                self.pending_agent_text = interrupted_question
+                self.pending_agent_kind = "interview"
+                self.pending_agent_turn = None
+                self.active_turn_metric = None
+                self.pending_tts_stopped = asyncio.Event()
+                self.agent_tts_active = True
+                self.agent_was_interrupted = False
+                if self.record:
+                    self.pending_agent_turn = self.record.add_turn(
+                        self.question_id, "agent", interrupted_question, "ln"
+                    )
+                    self.record.checkpoint()
+                await self._speak(interrupted_question)
+                return
 
             correction_target = (
                 decision.correction_question_id
@@ -729,6 +753,8 @@ class InterviewController(FrameProcessor):
             # A canceled inference does not invalidate the previous reply.
             raise
         except Exception as exc:
+            if task_id != self.current_task_id:
+                return
             logger.exception("Interview turn failed")
             if self.record:
                 self.record.extraction_status = "pending"

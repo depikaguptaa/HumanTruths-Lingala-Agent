@@ -422,3 +422,22 @@ async def test_trust_revision_with_advice_request_preserves_both_intents():
     assert decision.intent == "correction"
     assert decision.correction_question_id == "decision_source"
     assert "Nakoki kopesa toli ya monganga te" in decision.reply
+
+
+@pytest.mark.parametrize("question", [None, "Whose advice do you follow?"])
+async def test_backchannel_code_requires_an_interrupted_question(question):
+    interviewer = LunaInterviewer(api_key="test")
+    interviewer.client = FakeClient(SimpleNamespace(intent="G"))
+
+    decision = await interviewer.turn(
+        stage=Stage.FOLLOW_UP,
+        transcript="Mm-hm",
+        instruction="",
+        history=[],
+        unclear_count=0,
+        interrupted_question=question,
+    )
+
+    assert decision.intent == ("backchannel" if question else "unclear")
+    if question:
+        assert decision.reply == question

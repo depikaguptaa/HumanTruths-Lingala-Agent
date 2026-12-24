@@ -1203,3 +1203,86 @@ async def test_resume_cancels_missing_final_deadline(tmp_path, monkeypatch):
     await c.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
     await asyncio.gather(deadline, return_exceptions=True)
     assert deadline.cancelled() and c.speaking
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["late-reply", "late-error"])
+async def test_cancelled_luna_result_cannot_change_the_interview(tmp_path, monkeypatch, fails):
+    started = asyncio.Event()
+
+    class LateLuna:
+        async def turn(self, **kwargs):
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                if fails:
+                    raise RuntimeError("late provider error")
+                return TurnDecision(intent="stop", reply="Stale goodbye", early_answer=False)
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    controller = InterviewController(LateLuna(), tmp_path)
+    controller.push_frame = AsyncMock()
+    controller._speak = AsyncMock()
+    controller._close = AsyncMock()
+    controller.flow.stage = Stage.OPENING
+    controller.flow.consent_confirmed = controller.flow.adult_confirmed = True
+    direction = FrameDirection.DOWNSTREAM
+    await controller.process_frame(TranscriptionFrame("My first answer", "caller", ""), direction)
+    pending = controller.turn_task
+    await asyncio.wait_for(started.wait(), timeout=1)
+    await controller.process_frame(VADUserStartedSpeakingFrame(), direction)
+    await asyncio.wait_for(pending, timeout=1)
+
+    assert controller.flow.stage == Stage.OPENING
+    assert not controller.history
+    controller._speak.assert_not_awaited()
+    controller._close.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("intent", "utterance"),
+    [("backchannel", "Mm-hm"), ("answer", "My family"), ("correction", "Actually, my doctor")],
+)
+async def test_recover_only_confirmed_backchannel(tmp_path, monkeypatch, intent, utterance):
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, InterruptionFrame
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    luna = ScriptedLuna([])
+    luna.turn = AsyncMock(return_value=TurnDecision(
+        intent=intent, reply="Next question", early_answer=False,
+        correction_question_id="vaccine_perceptions" if intent == "correction" else None,
+    ))
+    c = InterviewController(luna, tmp_path)
+    c.push_frame = AsyncMock()
+    c._speak = AsyncMock()
+    c.flow.stage = Stage.FOLLOW_UP
+    c.flow.consent_confirmed = c.flow.adult_confirmed = True
+    c.question_id = "influences"
+    c.record = CallRecord(tmp_path)
+    earlier = c.record.add_turn("vaccine_perceptions", "participant", "Earlier answer")
+    c.flow.answer_status["vaccine_perceptions"] = "answered"
+    c.agent_tts_active = True
+    c.pending_agent_kind = "interview"
+    c.pending_agent_text = "Whose advice do you follow?"
+    direction = FrameDirection.DOWNSTREAM
+
+    await c.process_frame(VADUserStartedSpeakingFrame(), direction)
+    assert isinstance(c.push_frame.await_args_list[0].args[0], InterruptionFrame)
+    luna.turn.assert_not_awaited()
+    await c.process_frame(BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM)
+    await c.process_frame(TranscriptionFrame(utterance, "caller", ""), direction)
+    await c.process_frame(VADUserStoppedSpeakingFrame(), direction)
+    await asyncio.wait_for(c.turn_task, timeout=2)
+
+    assert luna.turn.await_args.kwargs["interrupted_question"] == "Whose advice do you follow?"
+    participant = [turn for turn in c.record.turns if turn.speaker == "participant"]
+    if intent == "backchannel":
+        assert c.flow.stage == Stage.FOLLOW_UP
+        assert participant == [earlier]
+        c._speak.assert_awaited_once_with("Whose advice do you follow?")
+    else:
+        assert participant[-1].text == utterance
+        assert participant[-1].corrects_turn_id == (
+            earlier.turn_id if intent == "correction" else None
+        )
+        c._speak.assert_awaited_once_with("Next question")

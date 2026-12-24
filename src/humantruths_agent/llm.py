@@ -38,6 +38,7 @@ class TurnDecision(BaseModel):
         "advice",
         "skip",
         "stop",
+        "backchannel",
         "unclear",
     ]
     reply: str = Field(min_length=1, max_length=900)
@@ -221,6 +222,7 @@ class LunaInterviewer:
         unclear_count: int,
         current_question_id: str | None = None,
         checking_identity: bool = False,
+        interrupted_question: str | None = None,
         request_kind: str = "classification",
     ) -> TurnDecision:
         # One short action per turn. Never use model text as a gate prompt.
@@ -377,7 +379,15 @@ class LunaInterviewer:
                         "Matɔndi mpo na kobongisa. " + current,
                         "explicitly retracts or revises a previous "
                         + target
-                        + " answer, including when speech recognition split the correction marker "
+                        + {
+                            "vaccine_perceptions": " answer about vaccine views",
+                            "influences": " answer about an experience or concern",
+                            "information_needs": " answer about information or support needed",
+                            "decision_source": " answer about whose advice guides the decision",
+                        }[target]
+                        + ". Match the fact being replaced to that prior answer. Do not assign "
+                        "a change in whose advice they follow to influences. This also applies "
+                        "when speech recognition split the correction marker "
                         "from the revised fact",
                     )
             clarify = "Limbisa, okoki koloba lisusu?"
@@ -416,7 +426,8 @@ class LunaInterviewer:
                 "correction",
                 "Matɔndi mpo na kobongisa. " + more,
                 "corrects who guides their decision, including if speech recognition split the "
-                "correction marker from the revised fact; prefer J over I",
+                "correction marker from the revised fact. If the speaker changes whose advice "
+                "they follow, choose J over I, even when they mention both their old and new sources",
             )
         # Preserve both intents without allowing generated clinical guidance.
         if "J" in choices and choices["J"][0] == "correction":
@@ -426,6 +437,27 @@ class LunaInterviewer:
                 "BOTH revises who they trust most AND asks for personal medical advice "
                 "in one turn. Prefer Z over J or H in this case. Stop takes precedence.",
             )
+        if interrupted_question:
+            choices["G"] = (
+                "backchannel",
+                interrupted_question,
+                "standalone listening acknowledgment while the agent was speaking. "
+                "Choose G only if it gives no answer to the interrupted question, "
+                "adds no substantive information, and contains no correction, request, or stop. "
+                "A short utterance that answers the question is an answer.",
+            )
+        correction_context = {}
+        for code, target in (
+            ("P", "vaccine_perceptions"),
+            ("I", "influences"),
+            ("J", "decision_source"),
+            ("L", "information_needs"),
+        ):
+            if code in choices and choices[code][0] == "correction":
+                correction_context[target] = next(
+                    turn["text"] for turn in reversed(history)
+                    if turn.get("question_id") == target and turn["speaker"] == "participant"
+                )
         labels = "\n".join(f"{k}: {v[2]}" for k, v in choices.items())
         personalized_codes = (
             {code for code, (intent, _, _) in choices.items() if intent == "answer"}
@@ -567,7 +599,11 @@ class LunaInterviewer:
             input=(
                 "Participant: " + transcript
                 if stage == Stage.CONSENT
-                else str(history[-8:]) + "\nParticipant: " + transcript
+                else str(history[-8:])
+                + (f"\nPrior answers eligible for correction: {correction_context}"
+                   if correction_context else "")
+                + (f"\nInterrupted agent question: {interrupted_question}" if interrupted_question else "")
+                + "\nParticipant: " + transcript
             ),
         )
         headers = time.monotonic()
@@ -600,7 +636,7 @@ class LunaInterviewer:
         if (
             separator
             and code not in personalized_codes
-            and code not in {"S", "D", "H", "P", "I", "J", "L", "Z"}
+            and code not in {"S", "D", "G", "H", "P", "I", "J", "L", "Z"}
         ):
             code = "U"
         ack_candidate = generated_lines[0].strip() if generated_lines else "-"

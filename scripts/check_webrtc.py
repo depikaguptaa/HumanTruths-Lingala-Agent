@@ -86,6 +86,7 @@ class OutputMeter:
         self.sequence = 0
         self.ends = []
         self.interrupted_sequences = []
+        self.interruption_times = {}
 
         self.voiced_frame_count = 0
         self.in_speech = False
@@ -129,6 +130,9 @@ class OutputMeter:
             return
         if interrupted:
             self.interrupted_sequences.append(self.sequence)
+            self.interruption_times[self.sequence] = (
+                ended_at if ended_at is not None else time.monotonic()
+            )
         self.ends.append(self.last_voice)
         elapsed = (ended_at or time.monotonic()) - self.segment_start
         voiced = self.segment_voiced_frames * 0.02
@@ -274,6 +278,20 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
         if not turns:
             break
         label = turns.pop(0)
+        if case == "rich" and label == "family":
+            record = latest(folder, before)
+            last_prompt = next(
+                (turn for turn in reversed(record.get("turns", [])) if turn["speaker"] == "agent"),
+                {},
+            )
+            question = last_prompt.get("question_id")
+            if question != "decision_source":
+                bridge = {"vaccine_perceptions": "worry", "influences": "event",
+                          "information_needs": "need"}.get(question)
+                if bridge is None:
+                    raise RuntimeError(f"Decision-source question was not reached: {question}")
+                turns.insert(0, "family")
+                label = bridge
         if label == "answer" and case in ("interrupt", "double"):
             label = "mixed"
         if label == "answer" and case in ("pause", "shortpause"):
@@ -301,8 +319,12 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
             raise ValueError("silent caller")
         if barging:
             await meter.next_segment("interrupted")
-            print("barge_bounds", caller.first_input, meter.ends[-1])
-            print("barge_ms", round((meter.ends[-1] - caller.first_input) * 1000))
+            if meter.explicit_end and prior not in meter.interrupted_sequences:
+                print("barge_unverified", label, prior)
+            else:
+                stopped = meter.interruption_times.get(prior, meter.ends[-1])
+                print("barge_bounds", caller.first_input, stopped)
+                print("barge_ms", round((stopped - caller.first_input) * 1000))
         while True:
             seq, start = await asyncio.wait_for(meter.starts.get(), 22)
             if seq is None:
