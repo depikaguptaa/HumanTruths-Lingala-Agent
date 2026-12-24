@@ -482,7 +482,7 @@ class InterviewController(FrameProcessor):
             # deadline, without racing two eligibility decisions.
             async with asyncio.timeout(18):
                 decision = None
-                options = {}
+                options = {"checking_identity": True} if self.flow.checking_identity else {}
                 if preview is not None and isinstance(self.luna, LunaInterviewer):
                     # Only a matching final can promote a speculative request.
                     options["preview"] = preview
@@ -555,8 +555,9 @@ class InterviewController(FrameProcessor):
                 transcript,
                 early_answer=(stage_before == Stage.AGE and decision.early_answer),
                 correction_question_id=correction_target,
+                probe_experience=decision.probe_experience,
             )
-            if transition.outcome == "incomplete":
+            if transition.outcome in {"incomplete", "unconfirmed"}:
                 decision.reply = "Matɔndi mpo na ntango na yo. Tikala malamu."
             self.unclear_count = self.flow.clarifications
             if stage_before in {Stage.CONSENT, Stage.AGE}:

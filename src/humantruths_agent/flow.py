@@ -16,6 +16,8 @@ class Stage(StrEnum):
 
 
 class Intent(StrEnum):
+    IDENTITY = "identity"
+    UNDERSTOOD = "understood"
     CONSENT_YES = "consent_yes"
     CONSENT_NO = "consent_no"
     ADULT = "adult"
@@ -51,6 +53,9 @@ class InterviewFlow:
         self.clarifications = 0
         self.advice_requests = 0
         self.corrections = 0
+        self.follow_up = "influences"
+        self.checking_identity = False
+        self.identity_explained = False
         self.answers: dict[str, str | None] = {}
         self.answer_status: dict[str, str] = {}
 
@@ -91,6 +96,7 @@ class InterviewFlow:
         *,
         early_answer: bool = False,
         correction_question_id: str | None = None,
+        probe_experience: bool = False,
     ) -> Transition:
         previous = self.stage
         try:
@@ -125,7 +131,7 @@ class InterviewFlow:
                 Stage.CONSENT: "consent",
                 Stage.AGE: "age",
                 Stage.OPENING: "vaccine_perceptions",
-                Stage.FOLLOW_UP: "influences",
+                Stage.FOLLOW_UP: self.follow_up,
                 Stage.FINAL_QUESTION: "additional_thoughts",
             }[previous]
             return Transition(
@@ -150,6 +156,22 @@ class InterviewFlow:
             )
 
         if self.stage == Stage.CONSENT:
+            if intent == Intent.IDENTITY and not self.identity_explained:
+                self.identity_explained = self.checking_identity = True
+                return Transition(
+                    previous, previous, None, "consent", False, "Check understanding."
+                )
+            if self.checking_identity and intent not in {Intent.CONSENT_NO, Intent.STOP}:
+                if intent == Intent.UNDERSTOOD:
+                    self.checking_identity = False
+                    return Transition(
+                        previous, previous, None, "consent", False, "Request consent separately."
+                    )
+                self.stage = Stage.CLOSED
+                self.outcome = "unconfirmed"
+                return Transition(
+                    previous, self.stage, self.outcome, None, False, "Close without consent."
+                )
             if intent == Intent.CONSENT_YES:
                 self.consent_confirmed = True
                 self.clarifications = 0
@@ -216,7 +238,7 @@ class InterviewFlow:
         if intent in {Intent.ANSWER, Intent.CORRECTION}:
             current_question = {
                 Stage.OPENING: "vaccine_perceptions",
-                Stage.FOLLOW_UP: "influences",
+                Stage.FOLLOW_UP: self.follow_up,
                 Stage.FINAL_QUESTION: "additional_thoughts",
             }[self.stage]
             if (
@@ -255,6 +277,16 @@ class InterviewFlow:
                     "Ask one brief, neutral follow-up grounded in the participant's last answer.",
                 )
             if self.stage == Stage.FOLLOW_UP:
+                if self.follow_up == "influences" and probe_experience:
+                    self.follow_up = "information_needs"
+                    return Transition(
+                        previous, previous, None, self.follow_up, True, "Probe the experience."
+                    )
+                if self.follow_up == "information_needs":
+                    self.follow_up = "decision_source"
+                    return Transition(
+                        previous, previous, None, self.follow_up, True, "Ask who shapes decisions."
+                    )
                 self.stage = Stage.FINAL_QUESTION
                 return Transition(
                     previous,
@@ -278,7 +310,7 @@ class InterviewFlow:
         if intent == Intent.SKIP:
             question = {
                 Stage.OPENING: "vaccine_perceptions",
-                Stage.FOLLOW_UP: "influences",
+                Stage.FOLLOW_UP: self.follow_up,
                 Stage.FINAL_QUESTION: "additional_thoughts",
             }[self.stage]
             self.answers[question] = None
@@ -324,7 +356,7 @@ class InterviewFlow:
                 Stage.CONSENT: "consent",
                 Stage.AGE: "age",
                 Stage.OPENING: "vaccine_perceptions",
-                Stage.FOLLOW_UP: "influences",
+                Stage.FOLLOW_UP: self.follow_up,
                 Stage.FINAL_QUESTION: "additional_thoughts",
             }[self.stage]
             return Transition(
@@ -359,7 +391,7 @@ class InterviewFlow:
             )
         question = {
             Stage.OPENING: "vaccine_perceptions",
-            Stage.FOLLOW_UP: "influences",
+            Stage.FOLLOW_UP: self.follow_up,
             Stage.FINAL_QUESTION: "additional_thoughts",
         }[self.stage]
         self.answers[question] = None

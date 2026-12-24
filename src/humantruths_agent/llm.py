@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 from typing import Literal
 
@@ -25,6 +26,8 @@ OPENAI_STANDARD_SHORT_CONTEXT_PRICE_PER_MILLION = {
 
 class TurnDecision(BaseModel):
     intent: Literal[
+        "identity",
+        "understood",
         "consent_yes",
         "consent_no",
         "adult",
@@ -37,9 +40,17 @@ class TurnDecision(BaseModel):
         "unclear",
     ]
     reply: str = Field(min_length=1, max_length=900)
+    probe_experience: bool = False
     early_answer: bool
     correction_question_id: (
-        Literal["vaccine_perceptions", "influences", "additional_thoughts"] | None
+        Literal[
+            "vaccine_perceptions",
+            "influences",
+            "decision_source",
+            "information_needs",
+            "additional_thoughts",
+        ]
+        | None
     ) = None
 
 
@@ -189,6 +200,7 @@ class LunaInterviewer:
         history: list[dict[str, str]],
         unclear_count: int,
         current_question_id: str | None = None,
+        checking_identity: bool = False,
         request_kind: str = "classification",
     ) -> TurnDecision:
         # One short action per turn. Never use model text as a gate prompt.
@@ -197,6 +209,14 @@ class LunaInterviewer:
         probe = "Nini esali ete okanisa bongo?"
         more = "Olingi kobakisa likambo mosusu?"
         close = "Matɔndi mingi mpo na ntango na yo. Tikala malamu."
+        information = (
+            "Oyebisi ngai ndenge likambo yango esalemaki. Sango nini olingaki kozwa na ntango wana?"
+        )
+        source = "Ntango ozali kozwa ekateli mpo na mangwele, toli ya nani oyokaka mingi?"
+        if stage == Stage.FOLLOW_UP:
+            probe = {"information_needs": information, "decision_source": source}.get(
+                current_question_id, probe
+            )
         choices = {"S": ("stop", close, "withdraw or stop interview")}
         if stage == Stage.CONSENT:
             choices.update(
@@ -212,6 +232,21 @@ class LunaInterviewer:
                 "Lingala agreement to participate (nandimi kosangana). No need to repeat "
                 "all disclosed terms. Never accept uncertainty, conditions or negation.",
             )
+            if checking_identity:
+                del choices["Y"]
+                choices["R"] = (
+                    "understood",
+                    clarify,
+                    "identifies the interviewer as AI or automated, never just yes",
+                )
+                clarify = close
+            elif not unclear_count:
+                choices["W"] = (
+                    "identity",
+                    "Nazali moto te. Nazali programɛ ya AI, nazali monganga te. "
+                    "Mpo nayeba soki nalimboli malamu, nani azali kotuna yo mituna?",
+                    "asks who is calling or assumes a person, hospital or clinician",
+                )
         elif stage == Stage.AGE:
             choices.update(
                 {
@@ -251,6 +286,16 @@ class LunaInterviewer:
                     "even when thanking the interviewer"
                 )
             choices["A"] = ("answer", next_line, criteria[stage])
+            if stage == Stage.FOLLOW_UP and current_question_id == "influences":
+                choices["X"] = (
+                    "answer",
+                    information,
+                    "personal event after vaccination, including fever; prefer over A",
+                )
+            if current_question_id == "information_needs":
+                choices["A"] = ("answer", source, "describes desired information or support")
+            if current_question_id == "decision_source":
+                choices["A"] = ("answer", more, "identifies who shapes a decision or says nobody")
             choices["K"] = (
                 "skip",
                 close if stage == Stage.FINAL_QUESTION else more,
@@ -289,7 +334,12 @@ class LunaInterviewer:
             current = {Stage.OPENING: first, Stage.FOLLOW_UP: probe, Stage.FINAL_QUESTION: more}[
                 stage
             ]
-            for code, target in (("P", "vaccine_perceptions"), ("I", "influences")):
+            for code, target in (
+                ("P", "vaccine_perceptions"),
+                ("I", "influences"),
+                ("J", "decision_source"),
+                ("L", "information_needs"),
+            ):
                 if target != current_question_id and any(
                     h.get("question_id") == target and h["speaker"] == "participant"
                     for h in history
@@ -323,6 +373,12 @@ class LunaInterviewer:
                 "ambiguous, conflicting, incomplete, unrelated or garbled ASR. "
                 "Request clarification if a strange name or incoherent clause obscures "
                 "who holds the view. Do not infer sentiment from topic words.",
+            )
+        if stage == Stage.FINAL_QUESTION and "J" in choices:
+            choices["J"] = (
+                "correction",
+                "Matɔndi mpo na kobongisa. " + more,
+                "corrects who guides their decision; prefer J over I",
             )
         labels = "\n".join(f"{k}: {v[2]}" for k, v in choices.items())
         started = time.monotonic()
@@ -366,12 +422,22 @@ class LunaInterviewer:
                 task.add_done_callback(self.pending_usage.discard)
             else:
                 await stream.close()
+        # STT sometimes formats a spoken age as a thousands-separated number.
+        # Never silently translate an ambiguous numeric value into an adult decision.
+        if stage == Stage.AGE and code in {"A", "E"} and re.search(r"\d[.,]\d|\d{4,}", transcript):
+            code = "U"
         intent, reply, _ = choices.get(code, choices["U"])
         return TurnDecision(
             intent=intent,
+            probe_experience=code == "X" and intent == "answer",
             reply=reply,
             early_answer=code == "E" and intent == "adult",
-            correction_question_id={"P": "vaccine_perceptions", "I": "influences"}.get(code)
+            correction_question_id={
+                "P": "vaccine_perceptions",
+                "I": "influences",
+                "J": "decision_source",
+                "L": "information_needs",
+            }.get(code)
             if intent == "correction"
             else None,
         )
@@ -387,12 +453,12 @@ class LunaInterviewer:
         result = await self.client.responses.parse(
             model=self.model,
             reasoning={"effort": "none"},
-            max_output_tokens=350,
+            max_output_tokens=650,
             input=[
                 {
                     "role": "developer",
                     "content": (
-                        "Extract concise themes only for the known question IDs and states in "
+                        "Paraphrase themes without quotes. Use only the question IDs and states in "
                         "the supplied deterministic answer map. "
                         "Do not infer attitudes, add medical claims, translate away the original "
                         "meaning, or cite agent speech as evidence. Preserve uncertainty and "
@@ -441,6 +507,8 @@ class LunaInterviewer:
                 "vaccine_perceptions",
                 "influences",
                 "additional_thoughts",
+                "information_needs",
+                "decision_source",
             }:
                 continue
             if turn.get("corrects_turn_id"):
@@ -455,12 +523,20 @@ class LunaInterviewer:
         answers: dict[str, str | None],
         answer_status: dict[str, str],
     ) -> Extraction:
-        known_questions = {"vaccine_perceptions", "influences", "additional_thoughts"}
+        known_questions = {
+            "vaccine_perceptions",
+            "influences",
+            "additional_thoughts",
+            "information_needs",
+            "decision_source",
+        }
         turn_ids_by_question: dict[str, list[str]] = {}
+        source_text = {}
         for turn in LunaInterviewer._current_evidence(eligible_turns):
             question_id = turn.get("question_id", "")
             turn_id = turn.get("turn_id", "")
             if turn.get("speaker") == "participant" and question_id in known_questions and turn_id:
+                source_text[turn_id] = turn.get("text")
                 turn_ids_by_question.setdefault(question_id, []).append(turn_id)
 
         model_findings = {
@@ -479,13 +555,23 @@ class LunaInterviewer:
             question_turn_ids = turn_ids_by_question.get(question_id, [])
             if not question_turn_ids:
                 continue
+            # Never attach a plausible theme or quote to an unrelated participant turn.
             source_turn_id = question_turn_ids[-1]
+            if status == "answered":
+                matches = [
+                    i for i in question_turn_ids if source_text[i] == answers.get(question_id)
+                ]
+                if not matches or not answers.get(question_id):
+                    status = "unclear"
+                else:
+                    source_turn_id = matches[-1]
             model_finding = model_findings.get(question_id)
             supported_themes = []
             sources = [source_turn_id]
             if (
                 model_finding
                 and model_finding.evidence_turn_ids
+                and source_turn_id in model_finding.evidence_turn_ids
                 and set(model_finding.evidence_turn_ids) <= set(question_turn_ids)
                 and status == "answered"
             ):
@@ -493,7 +579,11 @@ class LunaInterviewer:
                     status = "unclear"
                 elif model_finding.status == "answered":
                     sources = [i for i in question_turn_ids if i in model_finding.evidence_turn_ids]
-                    supported_themes = model_finding.themes
+                    supported_themes = [
+                        t
+                        for t in model_finding.themes
+                        if t.strip() and not any(mark in t for mark in ('"', "“", "”", "«", "»"))
+                    ]
             answer = answers.get(question_id) if status == "answered" else None
             if status == "answered" and answer is None:
                 status = "unclear"

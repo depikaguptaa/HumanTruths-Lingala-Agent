@@ -148,3 +148,45 @@ def test_correction_loop_terminates_without_claiming_completion():
     for i in range(3):
         flow.transition("correction", str(i), correction_question_id="vaccine_perceptions")
     assert flow.stage == Stage.CLOSED and flow.outcome == "incomplete"
+
+
+def test_teach_back_cannot_replace_separate_consent():
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("identity", "Is this a hospital?")
+    assert flow.checking_identity and not flow.consent_confirmed
+    flow.transition("understood", "It's an AI")
+    assert flow.stage == Stage.CONSENT and not flow.consent_confirmed
+    flow.transition("consent_yes", "I consent")
+    assert flow.stage == Stage.AGE and not flow.adult_confirmed
+
+
+def test_unresolved_identity_closes_even_if_caller_says_yes():
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("identity", "Is this a hospital?")
+    result = flow.transition("consent_yes", "Yes")
+    assert result.outcome == "unconfirmed" and not result.persist
+
+
+def test_context_probe_is_bounded_and_keeps_answers_separate():
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "yes")
+    flow.transition("adult", "30")
+    flow.transition("answer", "concerns")
+    for answer, question in [
+        ("fever", "information_needs"),
+        ("guidance", "decision_source"),
+        ("family", "additional_thoughts"),
+    ]:
+        assert flow.transition("answer", answer, probe_experience=True).question_id == question
+    flow.transition("correction", "doctor", correction_question_id="decision_source")
+    assert flow.answers == {
+        "vaccine_perceptions": "concerns",
+        "influences": "fever",
+        "information_needs": "guidance",
+        "decision_source": "doctor",
+    }
+    assert flow.transition("advice", "medical?").question_id == "additional_thoughts"
+    assert flow.transition("answer", "nothing else").outcome == "completed"

@@ -367,3 +367,41 @@ async def test_advice_boundary_and_disclosure():
     await interviewer.finish_usage()
     assert decision.intent == "advice"
     assert "toli ya monganga te" in decision.reply and "Makanisi na yo" in decision.reply
+
+
+def test_extraction_rejects_unasked_questions_invented_quotes_and_wrong_sources():
+    q = "influences"
+    turns = [dict(turn_id="1", question_id=q, speaker="participant", text="my doctor")]
+    finding = Finding(
+        question_id=q,
+        status="answered",
+        answer="made up",
+        themes=['"my family"'],
+        evidence_turn_ids=["1"],
+    )
+    extract = LunaInterviewer._normalize_extraction
+    data = Extraction(findings=[finding])
+    assert not extract(data, turns, {}, {}).findings
+    result = extract(data, turns, {q: "my doctor"}, {q: "answered"}).findings[0]
+    assert result.answer == "my doctor" and not result.themes
+    result = extract(data, turns, {q: "someone else"}, {q: "answered"}).findings[0]
+    assert result.answer is None and result.status == "unclear"
+
+
+@pytest.mark.parametrize(
+    "text,code,expected",
+    [
+        ("Nazali na mbula 30.000.", "A", "unclear"),
+        ("30,000", "E", "unclear"),
+        ("J'ai 30 ans.", "A", "adult"),
+        ("30.000, arrêtons.", "S", "stop"),
+    ],
+)
+async def test_ambiguous_numeric_age_cannot_unlock_interview(text, code, expected):
+    model = LunaInterviewer(api_key="test")
+    model.client = FakeClient(SimpleNamespace(intent=code))
+    result = await model.turn(
+        stage=Stage.AGE, transcript=text, instruction="", history=[], unclear_count=0
+    )
+    await model.finish_usage()
+    assert result.intent == expected and not result.early_answer
