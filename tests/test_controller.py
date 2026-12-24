@@ -8,6 +8,7 @@ from pipecat.frames.frames import (
     StartFrame,
     TranscriptionFrame,
     VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
@@ -1167,3 +1168,33 @@ async def test_reflective_pause_preserves_opinion_before_influences(tmp_path, mo
     assert c.flow.stage == Stage.FOLLOW_UP
     assert c.record.turns[0].question_id == "vaccine_perceptions"
     assert c.record.turns[0].text == "Nakanisi ete mangwele ezali na ntina. Mpo na bana na ngai."
+
+
+async def test_missing_scribe_final_reprompts_without_accepting_consent(tmp_path):
+    c = InterviewController(UncalledLuna(), tmp_path)
+    c.flow.mark_consent_disclosure_delivered()
+    c.last_speech_start, c.last_speech_end = 1, 2
+    c._speak = AsyncMock()
+    await c.on_quiet(0, missing_final=True)
+    c._speak.assert_awaited_once()
+    assert "kozongela" in c._speak.await_args.args[0]
+    assert c.flow.stage == Stage.CONSENT and not c.flow.consent_confirmed
+    assert c.last_speech_start is None and c.last_speech_end is None
+    assert not c.flow.answers and c.record is None
+
+
+async def test_resume_cancels_missing_final_deadline(tmp_path, monkeypatch):
+    monkeypatch.setenv("STT_PROVIDER", "elevenlabs")
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    c = InterviewController(UncalledLuna(), tmp_path)
+    c.flow.mark_consent_disclosure_delivered()
+    c.runner_task = asyncio.current_task()
+    c.push_frame = AsyncMock()
+    c.last_speech_start = 1
+    c.on_quiet = AsyncMock()
+    await c.process_frame(VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+    c.on_quiet.assert_called_once_with(2.0, missing_final=True)
+    deadline = c.quiet_task
+    await c.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+    await asyncio.gather(deadline, return_exceptions=True)
+    assert deadline.cancelled() and c.speaking

@@ -201,11 +201,17 @@ class LunaInterviewer:
         if stage == Stage.CONSENT:
             choices.update(
                 {
-                    "Y": ("consent_yes", age, "explicit agreement to participate and processing"),
                     "N": ("consent_no", close, "explicit refusal"),
                 }
             )
             clarify = "Ondimi kosangana mpe ete tósalela mongongo mpe makomi na yo ndenge nalobi?"
+            choices["Y"] = (
+                "consent_yes",
+                age,
+                "explicit affirmative acceptance of the disclosed interview, including "
+                "Lingala agreement to participate (nandimi kosangana). No need to repeat "
+                "all disclosed terms. Never accept uncertainty, conditions or negation.",
+            )
         elif stage == Stage.AGE:
             choices.update(
                 {

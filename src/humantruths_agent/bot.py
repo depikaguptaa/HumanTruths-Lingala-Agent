@@ -170,12 +170,14 @@ class InterviewController(FrameProcessor):
             self.quiet_task.cancel()
         self.quiet_task = None
 
-    def arm_quiet(self):
+    def arm_quiet(self, *, missing_final=False):
         self.cancel_quiet()
         if self.runner_task and not self.speaking and self.flow.stage != Stage.CLOSED:
-            self.quiet_task = asyncio.create_task(self.on_quiet())
+            self.quiet_task = asyncio.create_task(
+                self.on_quiet(2.0, missing_final=True) if missing_final else self.on_quiet()
+            )
 
-    async def on_quiet(self, delay=10):
+    async def on_quiet(self, delay=10, *, missing_final=False):
         await asyncio.sleep(delay)
         if (
             self.speaking
@@ -190,6 +192,12 @@ class InterviewController(FrameProcessor):
             self.flow.stage = Stage.CLOSED
             self.flow.outcome = "incomplete" if self.flow.adult_confirmed else "unconfirmed"
             text = "Matɔndi mpo na ntango na yo. Tikala malamu."
+        elif missing_final:
+            # A lost transcript is not consent, an answer, or a reason to advance.
+            logger.warning("Scribe final missing after speech, asking for a repeat")
+            self.cancel_preview()
+            self.last_speech_start = self.last_speech_end = None
+            text = "Limbisa, nayoki yo malamu te. Okoki kozongela?"
         elif self.flow.adult_confirmed:
             text = "Nazali koyoka yo. Okoki kozwa ntango to koleka motuna oyo."
         else:
@@ -244,7 +252,14 @@ class InterviewController(FrameProcessor):
             if self.fragments:
                 self._schedule_turn()
             elif not self.agent_tts_active:
-                self.arm_quiet()
+                self.arm_quiet(
+                    missing_final=(
+                        configured_stt_provider() == "elevenlabs"
+                        and self.last_speech_start is not None
+                        and self.last_speech_end - self.last_speech_start >= 0.5
+                        and self.flow.consent_disclosure_delivered
+                    )
+                )
             self.partial = ""
             await self.push_frame(frame, direction)
             return
@@ -1110,6 +1125,9 @@ class MultilingualScribeLiveSTTService(_RetryElevenLabsHandshake, ElevenLabsReal
     """Pipecat ElevenLabs STT with Scribe v3 Live's mid-turn language switching."""
 
     async def _websocket_connect(self, uri: str, **kwargs):
+        # Detect half-open connections sooner. Pipecat owns the reconnect loop.
+        kwargs.setdefault("ping_interval", 3)
+        kwargs.setdefault("ping_timeout", 3)
         uri = append_scribe_live_options(uri)
         return await super()._websocket_connect(uri, **kwargs)
 

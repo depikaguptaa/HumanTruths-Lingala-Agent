@@ -43,6 +43,7 @@ async def test_scribe_service_sends_lingala_primary_language(monkeypatch):
         if not captured:
             captured["attempted"] = True
             raise ConnectionResetError()
+        captured["heartbeat"] = (kwargs["ping_interval"], kwargs["ping_timeout"])
         captured["query"] = parse_qs(urlsplit(uri).query)
         return None
 
@@ -57,6 +58,7 @@ async def test_scribe_service_sends_lingala_primary_language(monkeypatch):
         "model_id=scribe_v3_live&secondary_languages=fra&commit_strategy=turn_prediction"
     )
 
+    assert captured["heartbeat"] == (3, 3)
     assert captured["query"]["language_code"] == ["lin"]
     assert captured["query"]["secondary_languages"] == ["fra"]
     assert captured["query"]["multilang_mode"] == ["true"]
