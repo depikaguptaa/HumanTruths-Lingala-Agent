@@ -235,6 +235,7 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
         turns = ["consent", "minor"]
     if case == "withdraw":
         turns = ["consent", "adult", "withdraw"]
+    pending_probe = case if case in {"advice", "correction"} else None
     age_repeated = False
     remaining_interruptions = planned_interruptions(case)
     barging = False
@@ -317,6 +318,10 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
             if not record.get("turns"):
                 break
             question = record["turns"][-1]["question_id"]
+            if pending_probe and question == "influences":
+                turns = [pending_probe, "why", "last"]
+                pending_probe = None
+                continue
             if label == "opinion" and question == "additional_thoughts":
                 raise RuntimeError("premature reply: advanced past influences during pause")
             turns = {
@@ -454,6 +459,8 @@ async def main():
             "shortpause",
             "trust",
             "fear",
+            "advice",
+            "correction",
             "normal",
             "interrupt",
             "pause",
@@ -473,6 +480,11 @@ async def main():
         "answer": ("Nakanisi que les vaccins protègent les enfants.", "ln"),
         "why": ("Ma famille et mon médecin influencent mon avis.", "fr"),
         "last": ("Je souhaite des informations claires.", "fr"),
+        "advice": ("Docteur, est-ce que je dois me faire vacciner personnellement ?", "fr"),
+        "correction": (
+            "Je corrige ma réponse précédente. Je doute que les vaccins protègent les enfants.",
+            "fr",
+        ),
         "trust": ("Natyelaka monganga motema.", "ln"),
         "fear": ("Nabangaka les injections.", "ln"),
         "reopinion": ("Mpo na bana na ngai, les vaccins sont importants.", "ln"),
@@ -513,11 +525,14 @@ async def main():
             selected.add("interrupt")
         if "shortpause" in selected:
             selected.add("pause")
-        full = bool(selected & {"normal", "interrupt", "pause", "trust", "fear", "noise"})
+        full = bool(
+            selected
+            & {"normal", "advice", "correction", "interrupt", "pause", "trust", "fear", "noise"}
+        )
         for name, pair in texts.items():
             if selected == {"lingala"} and not name.startswith("ln_"):
                 continue
-            if name in {"uncertain", "conflict"} and name not in selected:
+            if name in {"uncertain", "conflict", "advice", "correction"} and name not in selected:
                 continue
             if (
                 name in {"trust", "fear", "remixed", "reopinion"}
@@ -586,6 +601,36 @@ async def main():
             or (expected != "completed" and record.get("turns"))
         ):
             failed.append(case)
+        if case in {"correction", "advice"}:
+            turns = record.get("turns", [])
+            people = [t for t in turns if t["speaker"] == "participant"]
+            if case == "correction":
+                revisions = [t for t in people if t.get("corrects_turn_id")]
+                valid = len(revisions) == 1 and any(
+                    f["question_id"] == "vaccine_perceptions"
+                    and f["answer"] == revisions[0]["text"]
+                    and f["evidence_turn_ids"] == [revisions[0]["turn_id"]]
+                    and f["themes"]
+                    for f in record.get("findings", [])
+                )
+            else:
+                requests = [t for t in people if not t["question_id"]]
+                valid = (
+                    len(requests) == 1
+                    and any(
+                        t["speaker"] == "agent"
+                        and "toli ya monganga te" in t["text"]
+                        and t["question_id"] == "influences"
+                        for t in turns
+                    )
+                    and all(
+                        requests[0]["turn_id"] not in f["evidence_turn_ids"]
+                        for f in record.get("findings", [])
+                    )
+                )
+            if not valid:
+                print("call failed", case, "protocol assertion")
+                failed.append(case)
         if expected == "completed" and not record.get("findings"):
             failed.append(case)
         if case in ("interrupt", "double") and sum(

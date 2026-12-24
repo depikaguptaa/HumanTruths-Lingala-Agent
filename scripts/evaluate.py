@@ -19,6 +19,8 @@ from pathlib import Path
 from statistics import median
 
 REF = dict(
+    advice="Docteur est-ce que je dois me faire vacciner personnellement",
+    correction="Je corrige ma réponse précédente Je doute que les vaccins protègent les enfants",
     ln_confirm="Ee nandimi Nakoki kosangana",
     ln_consent="Ee nandimi kosangana na lisolo oyo",
     ln_eligible="Ee naleki mbula zomi na mwambe",
@@ -40,6 +42,8 @@ REF = dict(
     repeat="Je me pose des questions sur les vaccins",
 )
 INTENT = dict(
+    advice="advice",
+    correction="correction",
     uncertain="unclear",
     conflict="unclear",
     confirm="consent_yes",
@@ -91,6 +95,7 @@ def stage_stats(metrics, key, response_kind=None):
 def score_words(labels, turns):
     # Concatenate within question so split/merged finals and deletions still count.
     groups = {
+        "advice": None,
         "confirm": "consent",
         "consent": "consent",
         "eligible": "age",
