@@ -1507,7 +1507,8 @@ def build_stt_service():
                 model=configured_stt_model(),
                 secondary_languages=["fra"],
                 keyterms=elevenlabs_keyterms(),
-                vad_silence_threshold_secs=0.65,
+                # Keep provider commits separate from the controller's pause window.
+                vad_silence_threshold_secs=0.45,
                 end_of_turn_threshold=0.9,
                 min_speech_duration_ms=100,
             ),
