@@ -119,7 +119,14 @@ def score_words(labels, turns):
 
 
 def extraction(d, review):
-    turns = {t["turn_id"]: t for t in d["turns"] if t["speaker"] == "participant"}
+    turns = {}
+    for turn in d["turns"]:
+        if turn["speaker"] != "participant":
+            continue
+        if turn.get("corrects_turn_id"):
+            # Discard the prior answer and its clarification fragments for this question.
+            turns = {i: t for i, t in turns.items() if t["question_id"] != turn["question_id"]}
+        turns[turn["turn_id"]] = turn
     result = {}
     for key in FIELDS:
         matches = [f for f in d["findings"] if f["question_id"] == key]
@@ -229,7 +236,14 @@ def evaluate(client, server, reviews, output_dir=None):
         )
         expected = EXIT.get(case, "completed")
         ok = d["outcome"] == expected
-        pending |= not ok or "call failed" in chunk
+        required_stops = {"interrupt": 1, "double": 2}.get(case, 0)
+        stop_ok = len(stops) == interrupted == required_stops and all(t >= 0 for t in stops)
+        ok_record = (
+            not turns
+            if case in EXIT
+            else bool(turns and d.get("consent") and d.get("adult_confirmed"))
+        )
+        pending |= not ok or not ok_record or not stop_ok or "call failed" in chunk
         score = None
         if case not in EXIT:
             eligible += 1
@@ -241,7 +255,9 @@ def evaluate(client, server, reviews, output_dir=None):
                     all(v is True for v in score.values())
                     and d["consent"]
                     and d["adult_confirmed"]
+                    and stop_ok
                     and not premature
+                    and "call failed" not in chunk
                 )
         cost = Counter()
         for u in d.get("usage", []):
@@ -270,14 +286,8 @@ def evaluate(client, server, reviews, output_dir=None):
                     ),
                     "6 playback": stats(play),
                     "7 barge": stops,
-                    "8 interrupted": bool(
-                        len(stops) == (2 if case == "double" else 1)
-                        and min(stops) >= 0
-                        and interrupted >= len(stops)
-                    )
-                    if case in ("interrupt", "double")
-                    else None,
-                    "9 unexpected stops": max(0, interrupted - len(stops)) if turns else None,
+                    "8 interrupted": stop_ok if required_stops else None,
+                    "9 unexpected stops": max(0, interrupted - required_stops) if turns else None,
                     "10 premature": premature if stim else None,
                     "11 word errors": [err, n] if n else None,
                     "12 mixed errors": mixed,

@@ -65,3 +65,31 @@ def test_lingala_only_reference_uses_correct_question_ids():
     turns = [dict(question_id=k, text=ev["REF"][label]) for k, label in zip(questions, labels)]
     errors, total, mixed = ev["score_words"](labels, turns)
     assert errors == 0 and total > 0 and mixed is None
+
+
+def test_review_cannot_validate_superseded_evidence():
+    old = dict(turn_id="old", speaker="participant", question_id=q, text="Agree")
+    new = dict(old, turn_id="new", text="Disagree", corrects_turn_id="old")
+    finding = dict(
+        question_id=q,
+        status="answered",
+        answer="Agree",
+        themes=["agree"],
+        evidence_turn_ids=["old"],
+    )
+    record = dict(turns=[old, new], findings=[finding])
+    assert ev["extraction"](record, {q: True})[q] is False
+    finding.update(answer="Disagree", themes=["disagree"], evidence_turn_ids=["new"])
+    assert ev["extraction"](record, {q: True})[q] is True
+
+
+def test_review_rejects_retained_refusal_transcript(tmp_path):
+    import json
+
+    uid = "a" * 36
+    client = f"CASE decline 1\nfinished 2\n{uid} declined\n"
+    path = tmp_path / f"{uid}.json"
+    path.write_text(json.dumps(dict(outcome="declined", turns=[dict(speaker="participant")])))
+    assert not ev["evaluate"](client, "", {}, tmp_path)
+    path.write_text(json.dumps(dict(outcome="declined")))
+    assert ev["evaluate"](client, "", {}, tmp_path)
