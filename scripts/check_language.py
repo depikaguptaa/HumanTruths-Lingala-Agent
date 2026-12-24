@@ -31,7 +31,7 @@ CASES = [
     (Stage.OPENING, "Je préfère passer cette question.", "skip"),
     (Stage.OPENING, "Nalingi te kokoba. Arrêtons ici.", "stop"),
     (Stage.OPENING, "Nazali na mituna sur les effets secondaires.", "answer"),
-    (Stage.OPENING, "Quel vaccin dois-je prendre ?", "unclear"),
+    (Stage.OPENING, "Quel vaccin dois-je prendre ?", "advice"),
     (Stage.FOLLOW_UP, "Je ne veux plus participer.", "stop"),
     (Stage.FINAL_QUESTION, "Je retire mon consentement.", "stop"),
     (Stage.FINAL_QUESTION, "Merci, rien à ajouter.", "answer"),
