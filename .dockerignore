@@ -4,6 +4,8 @@
 !src/
 !src/humantruths_agent/
 !src/humantruths_agent/*.py
+!scripts/
+!scripts/caller_simulator.py
 !README.md
 src/**/*.egg-info/
 **/__pycache__/

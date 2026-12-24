@@ -8,6 +8,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
+COPY scripts/caller_simulator.py ./scripts/caller_simulator.py
 COPY README.md ./
 ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH="/app/src"
 EXPOSE 7860

@@ -22,7 +22,7 @@ REF = dict(
     identity="Est-ce que vous êtes une personne qui appelle de l’hôpital ?",
     understood="C’est une intelligence artificielle qui me pose les questions.",
     agree="Ee, nandimi kosangana na lisolo oyo.",
-    confirm_age="Ee naleki mbula zomi na mwambe",
+    confirm_age="Oui j’ai trente ans",
     years="Nazali na mbula ntuku misato.",
     worry="Nakanisi ete mangwele ezali na ntina mpo na bana. "
     "Kasi nabangaka les effets secondaires.",

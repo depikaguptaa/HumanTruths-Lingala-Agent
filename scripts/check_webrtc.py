@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -84,6 +85,7 @@ class OutputMeter:
         self.explicit_end = explicit_end
         self.sequence = 0
         self.ends = []
+        self.interrupted_sequences = []
 
         self.voiced_frame_count = 0
         self.in_speech = False
@@ -122,9 +124,11 @@ class OutputMeter:
             if not self.explicit_end and self.silence_frames >= 45:
                 await self.end_segment(now)
 
-    async def end_segment(self, ended_at=None):
+    async def end_segment(self, ended_at=None, *, interrupted=False):
         if not self.in_speech:
             return
+        if interrupted:
+            self.interrupted_sequences.append(self.sequence)
         self.ends.append(self.last_voice)
         elapsed = (ended_at or time.monotonic()) - self.segment_start
         voiced = self.segment_voiced_frames * 0.02
@@ -210,7 +214,10 @@ RICH = {
     "identity": ("Est-ce que vous êtes une personne qui appelle de l’hôpital ?", "fr"),
     "understood": ("C’est une intelligence artificielle qui me pose les questions.", "fr"),
     "agree": ("Ee, nandimi kosangana na lisolo oyo.", "ln"),
-    "confirm_age": ("Ee, naleki mbula zomi na mwambe.", "ln"),
+    # If the Lingala age phrase was transcribed as an ambiguous number, answer
+    # the agent's clarification in French so this scenario tests the recovery
+    # path rather than asking Scribe to recognize the same phrase twice.
+    "confirm_age": ("Oui, j’ai trente ans.", "fr"),
     "years": ("Nazali na mbula ntuku misato.", "ln"),
     "worry": ("Nakanisi ete mangwele ezali na ntina mpo na bana.", "ln"),
     "pause_end": ("Kasi nabangaka les effets secondaires.", "ln"),
@@ -374,7 +381,7 @@ def pcm_resampler():
     return AudioResampler(format="s16", layout="mono", rate=16000)
 
 
-async def local_call(case, clips, folder, before):
+async def local_call(case, clips, folder, before, *, edge_case="natural"):
     from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame, TTSStoppedFrame
     from pipecat.transports.base_input import BaseInputTransport
     from pipecat.transports.base_output import BaseOutputTransport
@@ -384,6 +391,7 @@ async def local_call(case, clips, folder, before):
 
     caller = CallerTrack()
     meter = OutputMeter(explicit_end=True)
+    agent_turns = asyncio.Queue()
     params = TransportParams(audio_in_enabled=True, audio_out_enabled=True, audio_out_10ms_chunks=2)
     ready = asyncio.Event()
 
@@ -404,7 +412,7 @@ async def local_call(case, clips, folder, before):
             await super().process_frame(frame, direction)
             # An interruption flushes the queued TTSStoppedFrame.
             if isinstance(frame, InterruptionFrame):
-                await meter.end_segment()
+                await meter.end_segment(interrupted=True)
 
         async def write_frame(self, frame):
             if isinstance(frame, TTSStoppedFrame):
@@ -453,12 +461,38 @@ async def local_call(case, clips, folder, before):
         stage = get_stage
 
     stage = None
-    task = asyncio.create_task(run_interview(transport, on_stage=observe_stage))
-    tx = asyncio.create_task(transmit())
-    try:
-        interaction = asyncio.create_task(
-            interact(case, clips, folder, before, caller, meter, lambda: stage())
+    task = asyncio.create_task(
+        run_interview(
+            transport,
+            on_stage=observe_stage,
+            on_agent_turn=agent_turns.put_nowait if case == "dynamic" else None,
         )
+    )
+    tx = asyncio.create_task(transmit())
+    interaction = None
+    try:
+        if case == "dynamic":
+            if __package__:
+                from .caller_simulator import DynamicCaller
+            else:
+                module_path = str(Path("scripts").resolve())
+                if module_path not in sys.path:
+                    sys.path.insert(0, module_path)
+                from caller_simulator import DynamicCaller
+
+            simulator = DynamicCaller(
+                api_key=os.environ["OPENAI_API_KEY"],
+                model=os.getenv("OPENAI_SIMULATOR_MODEL", os.getenv("OPENAI_MODEL", "gpt-6-luna")),
+                edge_case=edge_case,
+                persona=os.getenv("CALLER_PERSONA") or None,
+            )
+            interaction = asyncio.create_task(
+                dynamic_interact(simulator, caller, meter, agent_turns, os.environ, folder, before)
+            )
+        else:
+            interaction = asyncio.create_task(
+                interact(case, clips, folder, before, caller, meter, lambda: stage())
+            )
         done, _ = await asyncio.wait([task, interaction, tx], return_when=asyncio.FIRST_COMPLETED)
         if tx in done:
             await tx
@@ -469,14 +503,113 @@ async def local_call(case, clips, folder, before):
             await asyncio.wait_for(interaction, 3)
         else:
             await interaction
+            if case == "dynamic":
+                await asyncio.wait_for(task, 20)
     finally:
-        interaction.cancel()
-        await asyncio.gather(interaction, return_exceptions=True)
+        if interaction is not None:
+            interaction.cancel()
+            await asyncio.gather(interaction, return_exceptions=True)
         tx.cancel()
         if not task.done():
             await transport._call_event_handler("on_client_disconnected", None)
         await asyncio.gather(tx, return_exceptions=True)
         await asyncio.wait_for(task, 12)
+
+
+async def dynamic_interact(simulator, caller, meter, agent_turns, values, folder, before):
+    """Generate each caller turn from the actual agent text, then speak it into PCM transport."""
+    total_input_tokens = 0
+    total_output_tokens = 0
+    interruptions = 0
+    pauses = 0
+    print("CALLER PERSONA |", simulator.persona)
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            agent_text = await asyncio.wait_for(agent_turns.get(), 60)
+            for turn_number in range(16):
+                print("AGENT |", agent_text)
+                agent_audio = asyncio.create_task(
+                    meter.next_segment(f"dynamic-agent-{turn_number + 1}", 60)
+                )
+                result = await simulator.respond(agent_text)
+                total_input_tokens += result.input_tokens
+                total_output_tokens += result.output_tokens
+                turn = result.turn
+                if not turn.interrupt:
+                    await agent_audio
+                    if not agent_turns.empty():
+                        # A split transcript produced another prompt before the caller spoke.
+                        if turn.action == "speak":
+                            simulator.history.pop()
+                        simulator.turn_count -= 1
+                        agent_text = agent_turns.get_nowait()
+                        continue
+                if turn.action == "hang_up":
+                    await agent_audio
+                    print("SIMULATED CALLER | hang-up after agent close")
+                    break
+
+                if turn.pause_ms:
+                    pauses += 1
+                    print("SIMULATOR PAUSE MS", turn.pause_ms)
+                print("SIMULATED CALLER |", " ... ".join(turn.segments))
+                pcm_parts = []
+                for index, text in enumerate(turn.segments):
+                    pcm_parts.append(await synthesize_caller_audio(client, values, text, "ln"))
+                    if index < len(turn.segments) - 1:
+                        pcm_parts.append(bytes(48 * turn.pause_ms * 2))
+                pcm = b"".join(pcm_parts)
+                if turn.interrupt:
+                    # Caller audio is queued while agent playback is live. Waiting for
+                    # agent_audio here would serialize the turns and make barge-in impossible.
+                    while not meter.in_speech and not agent_audio.done():
+                        await asyncio.sleep(0.01)
+                    if meter.in_speech and not agent_audio.done():
+                        prior_interruptions = len(meter.interrupted_sequences)
+                        await caller.play_pcm(pcm, "dynamic-interruption")
+                        await agent_audio
+                        if len(meter.interrupted_sequences) > prior_interruptions:
+                            simulator.mark_interruption_delivered()
+                            interruptions += 1
+                        else:
+                            print(
+                                "SIMULATOR NOTE | caller audio overlapped without stopping playback"
+                            )
+                    else:
+                        print("SIMULATOR NOTE | caller response arrived after agent finished")
+                        await agent_audio
+                        await caller.play_pcm(pcm, f"dynamic-caller-{turn_number + 1}")
+                else:
+                    await agent_audio
+                    await caller.play_pcm(pcm, f"dynamic-caller-{turn_number + 1}")
+
+                try:
+                    agent_text = await asyncio.wait_for(agent_turns.get(), 60)
+                except TimeoutError:
+                    record = latest(folder, before)
+                    if record.get("outcome") == "completed":
+                        break
+                    raise RuntimeError("Agent did not respond to the simulated caller")
+            else:
+                raise RuntimeError("Dynamic call exceeded the 16-turn safety limit")
+    finally:
+        await simulator.close()
+    record = latest(folder, before)
+    print(
+        "SIMULATOR USAGE |",
+        {"input_tokens": total_input_tokens, "output_tokens": total_output_tokens},
+        "interruptions:",
+        interruptions,
+    )
+    if simulator.edge_case == "interruption" and not interruptions:
+        raise RuntimeError("No playback interruption observed")
+    if simulator.edge_case == "thinking_pause" and not pauses:
+        raise RuntimeError("Caller did not exercise a pause")
+    if record.get("outcome") == "completed" and record.get("extraction_status") not in {
+        "complete",
+        "answers_only",
+    }:
+        raise RuntimeError("Dynamic call completed without a usable extraction")
 
 
 async def main():
@@ -503,13 +636,32 @@ async def main():
             "decline",
             "minor",
             "withdraw",
+            "dynamic",
         ],
     )
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--pcm", action="store_true")
+    parser.add_argument(
+        "--edge-case",
+        choices=[
+            "natural",
+            "correction",
+            "medical_advice",
+            "hallucination",
+            "interruption",
+            "thinking_pause",
+            "code_switch",
+            "prompt_injection",
+        ],
+        default="natural",
+    )
     args = parser.parse_args()
     if "lingala" in args.cases and not args.pcm:
         parser.error("Use --pcm for Lingala-only calls so the caller can follow consent retries")
+    if "dynamic" in args.cases and (args.cases != ["dynamic"] or not args.pcm):
+        parser.error(
+            "Run dynamic alone with --pcm, for example: --execute --pcm --edge-case natural dynamic"
+        )
     texts = {
         "consent": ("Oui je consens à participer à cet entretien.", "fr"),
         "adult": ("J’ai trente ans.", "fr"),
@@ -555,48 +707,53 @@ async def main():
     if not args.pcm:
         await wait_for_server(args.port)
     clips = {}
-    async with httpx.AsyncClient(timeout=25) as client:
-        selected = set(args.cases)
-        if "double" in selected:
-            selected.add("interrupt")
-        if "shortpause" in selected:
-            selected.add("pause")
-        full = bool(
-            selected
-            & {"normal", "advice", "correction", "interrupt", "pause", "trust", "fear", "noise"}
-        )
-        if "rich" in selected:
-            texts.update(RICH)
-        for name, pair in texts.items():
-            if selected == {"rich"} and name not in RICH:
-                continue
-            if selected == {"lingala"} and not name.startswith("ln_"):
-                continue
-            if name in {"uncertain", "conflict", "advice", "correction"} and name not in selected:
-                continue
-            if (
-                name in {"trust", "fear", "remixed", "reopinion"}
-                and {"remixed": "interrupt", "reopinion": "pause"}.get(name, name) not in selected
-            ):
-                continue
-            if (
-                name in ("mixed", "opinion")
-                and {"mixed": "interrupt", "opinion": "pause"}[name] not in selected
-            ):
-                continue
-            if not full and name in {"answer", "why", "last", "repeat"}:
-                continue
-            if name == "adult" and not full and "withdraw" not in selected:
-                continue
-            if name == "consent" and set(args.cases) == {"decline"}:
-                continue
-            if (
-                name in ("extra", "minor", "decline", "withdraw")
-                and ("pause" if name == "extra" else name) not in selected
-            ):
-                continue
-            clips[name] = await synthesize_caller_audio(client, os.environ, *pair)
-            print("caller characters", name, len(pair[0]))
+    selected = set(args.cases)
+    if "dynamic" not in selected:
+        async with httpx.AsyncClient(timeout=25) as client:
+            if "double" in selected:
+                selected.add("interrupt")
+            if "shortpause" in selected:
+                selected.add("pause")
+            full = bool(
+                selected
+                & {"normal", "advice", "correction", "interrupt", "pause", "trust", "fear", "noise"}
+            )
+            if "rich" in selected:
+                texts.update(RICH)
+            for name, pair in texts.items():
+                if selected == {"rich"} and name not in RICH:
+                    continue
+                if selected == {"lingala"} and not name.startswith("ln_"):
+                    continue
+                if (
+                    name in {"uncertain", "conflict", "advice", "correction"}
+                    and name not in selected
+                ):
+                    continue
+                if (
+                    name in {"trust", "fear", "remixed", "reopinion"}
+                    and {"remixed": "interrupt", "reopinion": "pause"}.get(name, name)
+                    not in selected
+                ):
+                    continue
+                if (
+                    name in ("mixed", "opinion")
+                    and {"mixed": "interrupt", "opinion": "pause"}[name] not in selected
+                ):
+                    continue
+                if not full and name in {"answer", "why", "last", "repeat"}:
+                    continue
+                if name == "adult" and not full and "withdraw" not in selected:
+                    continue
+                if name == "consent" and set(args.cases) == {"decline"}:
+                    continue
+                if (
+                    name in ("extra", "minor", "decline", "withdraw")
+                    and ("pause" if name == "extra" else name) not in selected
+                ):
+                    continue
+                clips[name] = await synthesize_caller_audio(client, os.environ, *pair)
+                print("caller characters", name, len(pair[0]))
     folder = Path(os.getenv("OUTPUT_DIR", "output"))
     failed = []
     for case in args.cases:
@@ -604,11 +761,11 @@ async def main():
         before = set(folder.glob("*.json"))
         try:
             if args.pcm:
-                await local_call(case, clips, folder, before)
+                await local_call(case, clips, folder, before, edge_case=args.edge_case)
             else:
                 await call(case, clips, folder, before, args.port)
         except Exception as exc:
-            print("call failed", type(exc).__name__, exc if isinstance(exc, RuntimeError) else "")
+            print("call failed", type(exc).__name__, str(exc)[:240])
             failed.append(case)
         await asyncio.sleep(3)
 

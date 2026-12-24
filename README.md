@@ -29,6 +29,17 @@ docker compose exec -T agent python -u - --execute --pcm interrupt < scripts/che
 
 The interruption check expects a completed interview, extracted answers and an interrupted agent turn. The Lingala-only check runs without an intentional interruption. It prints the call ID and timing measurements.
 
+For a turn-by-turn synthetic caller, run `dynamic` through the local PCM harness. The caller model receives each actual agent turn, answers from a fictional participant persona, and sends the generated speech back through the same interview pipeline.
+
+```sh
+docker compose exec -T agent python -u - --execute --pcm --edge-case natural dynamic < scripts/check_webrtc.py
+```
+
+Use `--edge-case correction`, `medical_advice`, `hallucination`, `interruption`, `thinking_pause`, `code_switch` or `prompt_injection` to run one focused behavior at a time. These calls make extra paid model and caller TTS requests. Caller simulator usage is printed separately and is not included in the agent call's cost estimate. Fixed scenarios remain available for repeatable protocol and audio regression checks.
+The simulator varies between a parent, shift worker and grandparent. Set `CALLER_PERSONA` to `parent`, `worker` or `grandparent` for a specific profile. Correction, medical advice and hallucination scenarios require the parent. Review the transcript to verify the intended behavior occurred.
+
+The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
+
 For protocol tests with mocked providers, run `uv run --frozen pytest -q` with [uv](https://docs.astral.sh/uv/) installed. These tests require no API keys.
 
 ## Output
@@ -43,7 +54,7 @@ If theme extraction fails, `answers_only` preserves the original answers and evi
 
 ## Design and limitations
 
-Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna classifies each answer and can phrase a personalized research follow-up in the same request. A fixed question is available if the model omits the follow-up. Python controls question order and requires explicit consent and adult confirmation before the interview. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
+Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna classifies each answer and generates a brief acknowledgment and a grounded research follow-up in the same request. Python keeps the interview stage and finding IDs, controls consent and adult eligibility, and falls back to an approved question if the generated follow-up is invalid. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
 
 In an earlier Docker run before personalized follow-ups, all 16 scripted scenarios reached their expected outcomes, including refusal, withdrawal, pauses, interruptions, corrections and requests for medical advice. I compared transcripts and findings with the scripts. The local PCM harness measured 1,497 ms median and 2,916 ms p95 across 69 replies, including cached prompts. Playback stopped in 102 to 124 ms across three interruptions.
 

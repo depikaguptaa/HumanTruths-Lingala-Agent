@@ -122,10 +122,12 @@ class InterviewController(FrameProcessor):
         self,
         luna: LunaInterviewer,
         output_dir: Path,
+        on_agent_turn=None,
     ) -> None:
         super().__init__()
         self.luna = luna
         self.output_dir = output_dir
+        self.on_agent_turn = on_agent_turn
         self.session_started = time.monotonic()
         self.session_started_at = utc_now()
         self.flow = InterviewFlow()
@@ -858,6 +860,8 @@ class InterviewController(FrameProcessor):
         await self._stop_pipeline()
 
     async def _speak(self, text: str) -> None:
+        if self.on_agent_turn is not None:
+            self.on_agent_turn(text)
         if self.playback and await self.playback.replay(text):
             logger.info("Timing prompt cache hit")
             return
@@ -1535,7 +1539,7 @@ def build_stt_service():
     )
 
 
-async def run_interview(transport, *, on_stage=None):
+async def run_interview(transport, *, on_stage=None, on_agent_turn=None):
     """Run the same interview with WebRTC or the local PCM verification transport."""
     vad = TimedVAD(vad_analyzer=interview_vad())
     stt = build_stt_service()
@@ -1546,6 +1550,7 @@ async def run_interview(transport, *, on_stage=None):
     controller = InterviewController(
         luna,
         Path(os.getenv("OUTPUT_DIR", "output")),
+        on_agent_turn=on_agent_turn,
     )
     tts = ResilientDialogueTTSService(
         api_key=os.environ["ELEVENLABS_API_KEY"],
