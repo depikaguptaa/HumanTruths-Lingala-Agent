@@ -985,6 +985,11 @@ async def test_cache_discard_interrupted_and_isolate_voice(monkeypatch):
         await tap.process_frame(TTSStoppedFrame(), direction)
         assert bool(bot._PROMPTS) is not interrupted
     assert await tap.replay("fixed prompt")
+    controller.pending_agent_kind = "interview"
+    controller.question_id = "information_needs"
+    assert not await tap.replay("personal probe")
+    assert tap.key is None
+    controller.pending_agent_kind = "gate"
     monkeypatch.setenv("ELEVENLABS_VOICE_ID", "voice-b")
     assert not await tap.replay("fixed prompt")
 

@@ -21,7 +21,7 @@ With the server running, open a second terminal in the repository root. This com
 docker compose exec -T agent python -u - --execute interrupt < scripts/check_webrtc.py
 ```
 
-If WebRTC audio is unavailable, run the same scenario through local PCM with ElevenLabs Scribe v3 Live. Replace `interrupt` with `lingala` for a Lingala-only caller.
+If WebRTC audio is unavailable, run the same scenario through local PCM with ElevenLabs Scribe v3 Live. Replace `interrupt` with `lingala` for a Lingala-only caller or `rich` for a bilingual interview with an interruption, correction and medical advice request.
 
 ```sh
 docker compose exec -T agent python -u - --execute --pcm interrupt < scripts/check_webrtc.py
@@ -43,8 +43,8 @@ If theme extraction fails, `answers_only` preserves the original answers and evi
 
 ## Design and limitations
 
-Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna interprets each answer and selects a follow-up. Python controls question order and requires explicit consent and adult confirmation before the interview. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
+Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna classifies each answer and can phrase a personalized research follow-up in the same request. A fixed question is available if the model omits the follow-up. Python controls question order and requires explicit consent and adult confirmation before the interview. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
 
-In one Docker run, all 16 scripted scenarios reached their expected outcomes, including refusal, withdrawal, pauses, interruptions, corrections and requests for medical advice. I compared transcripts and findings with the scripts. The local PCM harness measured 1,497 ms median and 2,916 ms p95 across 69 replies, including cached prompts. Playback stopped in 102 to 124 ms across three interruptions.
+In an earlier Docker run before personalized follow-ups, all 16 scripted scenarios reached their expected outcomes, including refusal, withdrawal, pauses, interruptions, corrections and requests for medical advice. I compared transcripts and findings with the scripts. The local PCM harness measured 1,497 ms median and 2,916 ms p95 across 69 replies, including cached prompts. Playback stopped in 102 to 124 ms across three interruptions.
 
 The caller and agent used the same synthetic voice. No native Lingala speaker reviewed the language quality. Results can vary with the voice, network and providers. One missed transcript required a repeat after a Scribe disconnect. Persistent failures can leave an interview incomplete.

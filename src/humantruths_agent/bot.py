@@ -987,6 +987,13 @@ class LatencyTap(FrameProcessor):
         self.key = None
         if self.controller.pending_agent_kind not in {"interview", "gate", "consent", "closing"}:
             return False
+        # Research probes may echo personal details. Keep them out of the shared cache.
+        if self.controller.pending_agent_kind == "interview" and self.controller.question_id in {
+            "influences",
+            "information_needs",
+            "decision_source",
+        }:
+            return False
         key = (os.getenv("ELEVENLABS_MODEL"), os.getenv("ELEVENLABS_VOICE_ID"), "ln", text)
         parts = _PROMPTS.get(key)
         if not parts:
