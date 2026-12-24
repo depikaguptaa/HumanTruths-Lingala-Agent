@@ -74,7 +74,21 @@ If theme extraction fails, `answers_only` preserves the original answers and evi
 
 ## Design and limitations
 
-Pipecat streams audio between the caller, Scribe and ElevenLabs speech synthesis. Luna classifies each answer and generates a brief acknowledgment and a grounded research follow-up in the same request. Python keeps the interview stage and finding IDs, controls consent and adult eligibility, and falls back to an approved question if the generated follow-up is invalid. The agent allows extra time for a pause in the first opinion and stops playback when the caller interrupts.
+```mermaid
+flowchart TD
+    A["Caller audio"] --> B["Pipecat speech detection"]
+    B --> C["Scribe streaming transcript"]
+    C --> D["Luna proposes intent and follow-up"]
+    D --> E["Python waits for the turn to finish<br/>and applies interview rules"]
+    E --> F["ElevenLabs voices the reply"]
+    F --> G["Pipecat plays the reply"]
+    B -->|"Caller speaks over the reply"| H["Stop playback and cancel pending reply work"]
+    H -->|"Mark the interrupted prompt partial"| I["Call record"]
+    E -->|"Save turns and link corrections"| I
+    I --> J["Findings cite the current answer"]
+```
+
+Python controls consent and adult eligibility. It gives the caller time to finish a thought and uses an approved question if a generated follow-up is invalid.
 
 In Docker, the scripted Lingala/French interview completed with five findings that matched the scripted answers. Across its 11 replies, the median gap from the caller’s last voiced frame to first reply audio was 1,657 ms and p95 was 2,150 ms. The harness measured a 144 ms interruption stop. The separate checked-in sample measured 99 ms. Browser timing can differ.
 
