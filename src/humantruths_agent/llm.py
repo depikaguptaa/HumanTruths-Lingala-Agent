@@ -9,7 +9,8 @@ import re
 import time
 from typing import Literal
 
-from openai import AsyncOpenAI
+from httpx import Limits
+from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 from pydantic import BaseModel, Field
 
 from .flow import Stage
@@ -74,7 +75,16 @@ class LunaInterviewer:
             raise ValueError("OPENAI_HEDGE_AFTER_MS must be an integer") from error
         if not 0 <= self.hedge_after_ms <= 10_000:
             raise ValueError("OPENAI_HEDGE_AFTER_MS must be between 0 and 10000")
-        self.client = AsyncOpenAI(api_key=api_key, timeout=8.0, max_retries=1)
+        self.client = AsyncOpenAI(
+            api_key=api_key,
+            timeout=8.0,
+            max_retries=1,
+            http_client=DefaultAsyncHttpxClient(
+                limits=Limits(
+                    max_connections=1000, max_keepalive_connections=100, keepalive_expiry=60
+                )
+            ),
+        )
         self.model = model
         self.pending_usage = set()
         self.usage_records: list[dict[str, object]] = []
@@ -139,7 +149,17 @@ class LunaInterviewer:
         records, self.usage_records = self.usage_records, []
         return records
 
+    async def _warm_connection(self) -> None:
+        # Warm DNS, TLS and the HTTP session without sending any participant text.
+        try:
+            await self.client.with_options(timeout=3.0, max_retries=0).models.retrieve(self.model)
+        except Exception:
+            logging.getLogger(__name__).debug("OpenAI connection warm-up unavailable")
+
     async def opening(self) -> str:
+        warmup = asyncio.create_task(self._warm_connection())
+        self.pending_usage.add(warmup)
+        warmup.add_done_callback(self.pending_usage.discard)
         return (
             "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika "
             "lisolo ntango nyonso. Ba service ya libándá ekobongola mongongo na yo na "
