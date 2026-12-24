@@ -1554,6 +1554,9 @@ async def run_interview(transport, *, on_stage=None, on_agent_turn=None):
     )
     tts = ResilientDialogueTTSService(
         api_key=os.environ["ELEVENLABS_API_KEY"],
+        # Pipecat expires an idle audio context after 3s by default. Allow
+        # cold synthesis to finish without replaying a consent disclosure.
+        stop_frame_timeout_s=7.0,
         settings=ElevenLabsDialogueTTSService.Settings(
             model=os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
             voice=os.environ["ELEVENLABS_VOICE_ID"],
