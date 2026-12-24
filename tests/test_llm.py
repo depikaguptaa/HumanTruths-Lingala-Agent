@@ -405,3 +405,20 @@ async def test_ambiguous_numeric_age_cannot_unlock_interview(text, code, expecte
     )
     await model.finish_usage()
     assert result.intent == expected and not result.early_answer
+
+
+@pytest.mark.asyncio
+async def test_trust_revision_with_advice_request_preserves_both_intents():
+    interviewer = LunaInterviewer(api_key="test")
+    interviewer.client = FakeClient(SimpleNamespace(intent="Z"))
+    decision = await interviewer.turn(
+        stage=Stage.FINAL_QUESTION,
+        current_question_id="additional_thoughts",
+        transcript="Je corrige, surtout le médecin. Dois-je la faire vacciner ?",
+        instruction="Close warmly.",
+        history=[{"speaker": "participant", "question_id": "decision_source", "text": "Ma famille"}],
+        unclear_count=0,
+    )
+    assert decision.intent == "correction"
+    assert decision.correction_question_id == "decision_source"
+    assert "Nakoki kopesa toli ya monganga te" in decision.reply

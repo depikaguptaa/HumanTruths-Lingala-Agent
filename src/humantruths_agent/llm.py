@@ -417,6 +417,14 @@ class LunaInterviewer:
                 "corrects who guides their decision, including if speech recognition split the "
                 "correction marker from the revised fact; prefer J over I",
             )
+        # Preserve both intents without allowing generated clinical guidance.
+        if "J" in choices and choices["J"][0] == "correction":
+            choices["Z"] = (
+                "correction",
+                "Matɔndi mpo na kobongisa. " + choices["H"][1],
+                "BOTH revises who they trust most AND asks for personal medical advice "
+                "in one turn. Prefer Z over J or H in this case. Stop takes precedence.",
+            )
         labels = "\n".join(f"{k}: {v[2]}" for k, v in choices.items())
         personalized_codes = (
             {code for code, (intent, _, _) in choices.items() if intent == "answer"}
@@ -538,7 +546,7 @@ class LunaInterviewer:
         if (
             separator
             and code not in personalized_codes
-            and code not in {"S", "D", "H", "P", "I", "J", "L"}
+            and code not in {"S", "D", "H", "P", "I", "J", "L", "Z"}
         ):
             code = "U"
         ack_candidate = generated_lines[0].strip() if generated_lines else "-"
@@ -589,6 +597,7 @@ class LunaInterviewer:
                 "P": "vaccine_perceptions",
                 "I": "influences",
                 "J": "decision_source",
+                "Z": "decision_source",
                 "L": "information_needs",
             }.get(code)
             if intent == "correction"
@@ -613,7 +622,7 @@ class LunaInterviewer:
                     "content": (
                         "Paraphrase themes without quotes. Use only the question IDs and states in "
                         "the supplied deterministic answer map. "
-                        "Do not infer attitudes, add medical claims, translate away the original "
+                        "Exclude requests for medical advice from corrected answers. Do not infer attitudes, add medical claims, translate away the original "
                         "meaning, or cite agent speech as evidence. Preserve uncertainty and "
                         "corrections. Evaluate Lingala and French together. A clarification "
                         "can supplement earlier evidence. Cite every supporting participant "
