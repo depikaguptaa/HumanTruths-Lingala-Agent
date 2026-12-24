@@ -19,6 +19,20 @@ from pathlib import Path
 from statistics import median
 
 REF = dict(
+    identity="Est-ce que vous êtes une personne qui appelle de l’hôpital ?",
+    understood="C’est une intelligence artificielle qui me pose les questions.",
+    agree="Ee, nandimi kosangana na lisolo oyo.",
+    confirm_age="Ee naleki mbula zomi na mwambe",
+    years="Nazali na mbula ntuku misato.",
+    worry="Nakanisi ete mangwele ezali na ntina mpo na bana. "
+    "Kasi nabangaka les effets secondaires.",
+    event="Mwana na ngai azwaki fièvre après la vaccination. Nazalaki na mituna mingi.",
+    need="Nalingaki koyeba nini nakoki kosala soki mwana azali na fièvre.",
+    family="Mingi mingi, nayokaka toli ya libota na ngai.",
+    revise="Je corrige ma réponse. Je parle avec ma famille, "
+    "mais c’est surtout l’avis du médecin que je suis.",
+    medical="Est-ce que je dois faire vacciner mon enfant à nouveau ?",
+    finish="Nalingi ete baboti bázwa sango na monoko oyo basosolaka.",
     advice="Docteur est-ce que je dois me faire vacciner personnellement",
     correction="Je corrige ma réponse précédente Je doute que les vaccins protègent les enfants",
     ln_confirm="Ee nandimi Nakoki kosangana",
@@ -42,6 +56,13 @@ REF = dict(
     repeat="Je me pose des questions sur les vaccins",
 )
 INTENT = dict(
+    identity="identity",
+    understood="understood",
+    agree="consent_yes",
+    years="adult",
+    confirm_age="adult",
+    revise="correction",
+    medical="advice",
     advice="advice",
     correction="correction",
     uncertain="unclear",
@@ -95,6 +116,17 @@ def stage_stats(metrics, key, response_kind=None):
 def score_words(labels, turns):
     # Concatenate within question so split/merged finals and deletions still count.
     groups = {
+        "identity": "consent",
+        "understood": "consent",
+        "agree": "consent",
+        "years": "age",
+        "confirm_age": "age",
+        "event": "influences",
+        "need": "information_needs",
+        "family": "decision_source",
+        "revise": "decision_source",
+        "medical": None,
+        "finish": "additional_thoughts",
         "advice": None,
         "confirm": "consent",
         "consent": "consent",
@@ -112,13 +144,16 @@ def score_words(labels, turns):
         actual.setdefault(t["question_id"], []).extend(words(t["text"]))
     distances = {q: errors(refs.get(q, []), actual.get(q, [])) for q in refs.keys() | actual.keys()}
     mixed = None
-    if set(labels) & {"answer", "mixed", "fear", "reopinion", "remixed"}:
+    if "worry" in labels:
+        qs = ("vaccine_perceptions", "influences", "information_needs")
+        mixed = [sum(distances.get(q, 0) for q in qs), sum(len(refs.get(q, [])) for q in qs)]
+    elif set(labels) & {"answer", "mixed", "fear", "reopinion", "remixed"}:
         q = "vaccine_perceptions"
         mixed = [distances[q], len(refs[q])]
     return sum(distances.values()), sum(map(len, refs.values())), mixed
 
 
-def extraction(d, review):
+def extraction(d, review, *, rich=False):
     turns = {}
     for turn in d["turns"]:
         if turn["speaker"] != "participant":
@@ -128,7 +163,7 @@ def extraction(d, review):
             turns = {i: t for i, t in turns.items() if t["question_id"] != turn["question_id"]}
         turns[turn["turn_id"]] = turn
     result = {}
-    for key in FIELDS:
+    for key in FIELDS + (["information_needs", "decision_source"] if rich else []):
         matches = [f for f in d["findings"] if f["question_id"] == key]
         f = matches[0] if matches else {}
         ids = f.get("evidence_turn_ids", [])
@@ -236,7 +271,7 @@ def evaluate(client, server, reviews, output_dir=None):
         )
         expected = EXIT.get(case, "completed")
         ok = d["outcome"] == expected
-        required_stops = {"interrupt": 1, "double": 2}.get(case, 0)
+        required_stops = {"interrupt": 1, "double": 2, "rich": 1}.get(case, 0)
         stop_ok = len(stops) == interrupted == required_stops and all(t >= 0 for t in stops)
         ok_record = (
             not turns
@@ -249,7 +284,7 @@ def evaluate(client, server, reviews, output_dir=None):
             eligible += 1
             completed += ok
             if ok:
-                score = extraction(d, reviews.get(uid, {}))
+                score = extraction(d, reviews.get(uid, {}), rich=case == "rich")
                 pending |= None in score.values()
                 valid += int(
                     all(v is True for v in score.values())

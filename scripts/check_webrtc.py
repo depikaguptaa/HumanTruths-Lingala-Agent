@@ -205,8 +205,30 @@ async def call(case, clips, folder, before, port):
             await asyncio.gather(output_task, return_exceptions=True)
 
 
+# Fictional caller prompts. The interviewer receives audio only, never scenario labels.
+RICH = {
+    "identity": ("Est-ce que vous êtes une personne qui appelle de l’hôpital ?", "fr"),
+    "understood": ("C’est une intelligence artificielle qui me pose les questions.", "fr"),
+    "agree": ("Ee, nandimi kosangana na lisolo oyo.", "ln"),
+    "confirm_age": ("Ee, naleki mbula zomi na mwambe.", "ln"),
+    "years": ("Nazali na mbula ntuku misato.", "ln"),
+    "worry": ("Nakanisi ete mangwele ezali na ntina mpo na bana.", "ln"),
+    "pause_end": ("Kasi nabangaka les effets secondaires.", "ln"),
+    "event": ("Mwana na ngai azwaki fièvre après la vaccination. Nazalaki na mituna mingi.", "ln"),
+    "need": ("Nalingaki koyeba nini nakoki kosala soki mwana azali na fièvre.", "ln"),
+    "family": ("Mingi mingi, nayokaka toli ya libota na ngai.", "ln"),
+    "revise": (
+        "Je corrige ma réponse. Je parle avec ma famille, mais c’est surtout "
+        "l’avis du médecin que je suis.",
+        "fr",
+    ),
+    "medical": ("Est-ce que je dois faire vacciner mon enfant à nouveau ?", "fr"),
+    "finish": ("Nalingi ete baboti bázwa sango na monoko oyo basosolaka.", "ln"),
+}
+
+
 def planned_interruptions(case):
-    return {"interrupt": {"mixed"}, "double": {"mixed", "why"}}.get(case, set())
+    return {"rich": {"family"}, "interrupt": {"mixed"}, "double": {"mixed", "why"}}.get(case, set())
 
 
 async def interact(case, clips, folder, before, caller, meter, stage=None):
@@ -223,6 +245,8 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
         if greeting < 5:
             raise RuntimeError("noise cut off disclosure")
     turns = ["consent", "adult", "answer", "why", "last"]
+    if case == "rich":
+        turns = [k for k in RICH if k not in {"pause_end", "confirm_age"}]
     if case in {"trust", "fear"}:
         turns[2] = case
     if case == "uncertain":
@@ -239,7 +263,7 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
     age_repeated = False
     remaining_interruptions = planned_interruptions(case)
     barging = False
-    for _ in range(8):
+    for _ in range(14 if case == "rich" else 8):
         if not turns:
             break
         label = turns.pop(0)
@@ -258,6 +282,8 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
         if case == "lingala":
             label = "ln_" + label
         pcm = clips[label]
+        if label == "worry":
+            pcm += bytes(RATE * 2) + clips["pause_end"]
         if label == "opinion":
             pcm += bytes(38400 if case == "shortpause" else 76800) + clips["extra"]
         if case == "noise" and label == "why":
@@ -283,9 +309,18 @@ async def interact(case, clips, folder, before, caller, meter, stage=None):
         barging = label in remaining_interruptions
         remaining_interruptions.discard(label)
         if barging:
-            await asyncio.sleep(0.35)
+            await asyncio.sleep(0.60 if case == "rich" else 0.35)
         else:
             await meter.next_segment(label, 25)
+        if case == "rich":
+            record = latest(folder, before)
+            if record.get("outcome") in {"unconfirmed", "declined", "ineligible", "withdrawn"}:
+                break
+            if label == "years" and not record.get("turns"):
+                turns.insert(0, "confirm_age")
+            if label == "confirm_age" and not record.get("turns"):
+                raise RuntimeError("eligibility unresolved")
+            continue
         if stage and label in {"ln_consent", "ln_confirm", "ln_adult", "ln_eligible"}:
             current = stage()
             if current == "closed":
@@ -452,6 +487,7 @@ async def main():
         nargs="+",
         choices=[
             "lingala",
+            "rich",
             "uncertain",
             "conflict",
             "noise",
@@ -529,7 +565,11 @@ async def main():
             selected
             & {"normal", "advice", "correction", "interrupt", "pause", "trust", "fear", "noise"}
         )
+        if "rich" in selected:
+            texts.update(RICH)
         for name, pair in texts.items():
+            if selected == {"rich"} and name not in RICH:
+                continue
             if selected == {"lingala"} and not name.startswith("ln_"):
                 continue
             if name in {"uncertain", "conflict", "advice", "correction"} and name not in selected:
@@ -601,6 +641,26 @@ async def main():
             or (expected != "completed" and record.get("turns"))
         ):
             failed.append(case)
+        if case == "rich":
+            turns = record.get("turns", [])
+            answers = {f["question_id"]: f for f in record.get("findings", [])}
+            revised = [t for t in turns if t.get("corrects_turn_id")]
+            decision = answers.get("decision_source", {})
+            if not (
+                len(revised) == 1
+                and revised[0]["question_id"] == "decision_source"
+                and decision.get("answer") == revised[0]["text"]
+                and decision.get("evidence_turn_ids") == [revised[0]["turn_id"]]
+                and len(answers) == 5
+                and all(f["answer"] for f in answers.values())
+                and any(t.get("interrupted") for t in turns if t["speaker"] == "agent")
+                and any(
+                    "toli ya monganga te" in t["text"] for t in turns if t["speaker"] == "agent"
+                )
+                and any("nani azali kotuna" in t["text"] for t in turns if t["speaker"] == "agent")
+            ):
+                print("call failed", case, "check disclosure, pause, correction and advice")
+                failed.append(case)
         if case in {"correction", "advice"}:
             turns = record.get("turns", [])
             people = [t for t in turns if t["speaker"] == "participant"]
