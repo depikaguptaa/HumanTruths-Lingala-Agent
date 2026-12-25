@@ -420,11 +420,18 @@ async def local_call(case, clips, folder, before, *, edge_case="natural", captur
 
     audio_events = []
     capture_start = time.monotonic()
+    agent_capture_cursor = None
 
     def record_audio(channel, audio):
-        if capture and np.any(audio):
-            offset = round((time.monotonic() - capture_start) * 24000)
-            audio_events.append((offset, channel, audio.copy()))
+        nonlocal agent_capture_cursor
+        if not capture or (channel == 0 and not np.any(audio)):
+            return
+        offset = round((time.monotonic() - capture_start) * 24000)
+        if channel == 1:
+            if agent_capture_cursor is not None:
+                offset = agent_capture_cursor
+            agent_capture_cursor = offset + len(audio)
+        audio_events.append((offset, channel, audio.copy()))
 
     class Source(BaseInputTransport):
         async def start(self, frame):
@@ -440,13 +447,17 @@ async def local_call(case, clips, folder, before, *, edge_case="natural", captur
         async def process_frame(self, frame, direction):
             from pipecat.frames.frames import InterruptionFrame
 
+            nonlocal agent_capture_cursor
             await super().process_frame(frame, direction)
             # An interruption flushes the queued TTSStoppedFrame.
             if isinstance(frame, InterruptionFrame):
+                agent_capture_cursor = None
                 await meter.end_segment(interrupted=True)
 
         async def write_frame(self, frame):
+            nonlocal agent_capture_cursor
             if isinstance(frame, TTSStoppedFrame):
+                agent_capture_cursor = None
                 await meter.end_segment()
                 return True
             if not isinstance(frame, OutputAudioRawFrame):
@@ -560,6 +571,7 @@ async def local_call(case, clips, folder, before, *, edge_case="natural", captur
             for offset, channel, audio in audio_events:
                 # Clock jitter can overlap adjacent chunks in the same channel.
                 start = max(offset, next_offset[channel])
+
                 end = start + len(audio)
                 aligned.append((start, end, channel, audio))
                 next_offset[channel] = end
@@ -577,6 +589,7 @@ async def dynamic_interact(simulator, caller, meter, agent_turns, values, folder
     total_output_tokens = 0
     interruptions = 0
     pauses = 0
+    prepared_correction = None
     print("CALLER PERSONA |", simulator.persona)
     try:
         async with httpx.AsyncClient(timeout=25) as client:
@@ -586,6 +599,34 @@ async def dynamic_interact(simulator, caller, meter, agent_turns, values, folder
                 agent_audio = asyncio.create_task(
                     meter.next_segment(f"dynamic-agent-{turn_number + 1}", 60)
                 )
+                saved = latest(folder, before)
+                if prepared_correction:
+                    correction, correction_pcm = prepared_correction
+                    prepared_correction = None
+                    if any(
+                        t["speaker"] == "participant" and t["question_id"] == "decision_source"
+                        for t in saved.get("turns", [])
+                    ):
+                        while not meter.in_speech and not agent_audio.done():
+                            await asyncio.sleep(0.01)
+                        if meter.in_speech and not agent_audio.done():
+                            await asyncio.sleep(0.15)
+                        if meter.in_speech and not agent_audio.done():
+                            prior = len(meter.interrupted_sequences)
+                            print("SIMULATED CALLER (interrupting) |", correction)
+                            await caller.play_pcm(correction_pcm, "dynamic-interruption")
+                            await agent_audio
+                            if len(meter.interrupted_sequences) > prior:
+                                simulator.mark_interruption_delivered()
+                                interruptions += 1
+                                stopped = meter.interruption_times[meter.interrupted_sequences[-1]]
+                                print("dynamic_barge_ms", round((stopped - caller.first_input) * 1000))
+                            simulator.history.extend([
+                                f"Interviewer: {agent_text}",
+                                f"Participant: {correction}",
+                            ])
+                            agent_text = await asyncio.wait_for(agent_turns.get(), 60)
+                            continue
                 result = await simulator.respond(agent_text)
                 total_input_tokens += result.input_tokens
                 total_output_tokens += result.output_tokens
@@ -614,6 +655,32 @@ async def dynamic_interact(simulator, caller, meter, agent_turns, values, folder
                     if index < len(turn.segments) - 1:
                         pcm_parts.append(bytes(48 * turn.pause_ms * 2))
                 pcm = b"".join(pcm_parts)
+                if simulator.edge_case == "walkthrough" and not interruptions and any(
+                    t["speaker"] == "agent"
+                    and t["question_id"] == "decision_source"
+                    and t["text"] == agent_text
+                    for t in latest(folder, before).get("turns", [])
+                ):
+                    draft = await simulator.client.responses.create(
+                        model=simulator.model,
+                        reasoning={"effort": "none"},
+                        max_output_tokens=65,
+                        instructions=(
+                            "Write one brief spoken French sentence as this fictional caller, "
+                            "explicitly correcting whose advice most influences vaccination "
+                            "decisions: it is the doctor's advice. Start with Je corrige. "
+                            "Output only spoken words."
+                        ),
+                        input=" ".join(turn.segments),
+                    )
+                    correction = draft.output_text.strip()
+                    if correction:
+                        total_input_tokens += draft.usage.input_tokens
+                        total_output_tokens += draft.usage.output_tokens
+                        prepared_correction = (
+                            correction,
+                            await synthesize_caller_audio(client, values, correction, "fr"),
+                        )
                 if turn.interrupt:
                     # Caller audio is queued while agent playback is live. Waiting for
                     # agent_audio here would serialize the turns and make barge-in impossible.
@@ -626,6 +693,9 @@ async def dynamic_interact(simulator, caller, meter, agent_turns, values, folder
                         if len(meter.interrupted_sequences) > prior_interruptions:
                             simulator.mark_interruption_delivered()
                             interruptions += 1
+                            sequence = meter.interrupted_sequences[-1]
+                            stopped = meter.interruption_times[sequence]
+                            print("dynamic_barge_ms", round((stopped - caller.first_input) * 1000))
                         else:
                             print(
                                 "SIMULATOR NOTE | caller audio overlapped without stopping playback"

@@ -1,0 +1,1074 @@
+{
+  "schema_version": 1,
+  "call_id": "4bb256cd-f23a-432b-a897-5fb36e7d56d4",
+  "outcome": "completed",
+  "study_version": "v1",
+  "started_at": "2026-12-25T15:24:19.784570+00:00",
+  "ended_at": "2026-12-25T15:26:28.397606+00:00",
+  "consent": true,
+  "adult_confirmed": true,
+  "models": {
+    "stt": "scribe_v3_live",
+    "stt_provider": "elevenlabs",
+    "llm": "gpt-6-luna",
+    "tts": "eleven_v4_turbo"
+  },
+  "turns": [
+    {
+      "turn_id": "30bff33a-63e7-4c43-bffa-7cd2d2b2c5f0",
+      "question_id": "consent",
+      "speaker": "agent",
+      "text": "Mbote, nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika lisolo ntango nyonso. Ba service ya libándá ekokoma mongongo na yo, AI ekotalela makomi, mpe tokobomba makomi awa. Ondimi?",
+      "language": "ln",
+      "start_ms": 367,
+      "end_ms": 17457,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "dcaa9146-ae13-4830-9221-e8af1d9b1ff3",
+      "question_id": "consent",
+      "speaker": "participant",
+      "text": "Oui, nandimi kosangana na bolingo nyonso.",
+      "language": "unknown",
+      "start_ms": 18369,
+      "end_ms": 21311,
+      "interrupted": false,
+      "delivery": "unknown",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "99944401-0ce7-4bc7-97b6-73c1878ed1be",
+      "question_id": "age",
+      "speaker": "agent",
+      "text": "Matɔndi. Ozali na mbula zomi na mwambe to koleka? Yanola na ee to te.",
+      "language": "ln",
+      "start_ms": 22295,
+      "end_ms": 28247,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "1a3d9ac2-bd0c-42b9-a522-71d782685fad",
+      "question_id": "age",
+      "speaker": "participant",
+      "text": "Oui. Nazali na mibu tuku misato.",
+      "language": "unknown",
+      "start_ms": 29150,
+      "end_ms": 31850,
+      "interrupted": false,
+      "delivery": "unknown",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "d2f02488-5fda-41ff-b17a-eb11251a85ae",
+      "question_id": "vaccine_perceptions",
+      "speaker": "agent",
+      "text": "Makanisi na yo ezali nini mpo na mangwele?",
+      "language": "ln",
+      "start_ms": 33509,
+      "end_ms": 36975,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "14e47d5e-50cc-431b-9b94-9bb7ce657d79",
+      "question_id": "vaccine_perceptions",
+      "speaker": "participant",
+      "text": "Namoni ete mangwele e batelaka bana. Kasi natungisamaka mpe na ba effets secondaires.",
+      "language": "unknown",
+      "start_ms": 38571,
+      "end_ms": 45728,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "908bef2a-f2ea-4c7e-a7c9-2ba25585fcd5",
+      "question_id": "influences",
+      "speaker": "agent",
+      "text": "Okoki koloba mingi koleka mpo na mitungisi yango?",
+      "language": "ln",
+      "start_ms": 46980,
+      "end_ms": 50701,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "42c0f89a-2a3d-4bb3-ab54-24da8af81449",
+      "question_id": "influences",
+      "speaker": "participant",
+      "text": "Mwana na ngai azwaki fièvre. Nsima ya mangwele, yango etungisaki ngai.",
+      "language": "unknown",
+      "start_ms": 52348,
+      "end_ms": 58890,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "6451a605-ffa3-4dd2-963e-0da95d3d6991",
+      "question_id": "information_needs",
+      "speaker": "agent",
+      "text": "Oyebisi ete mwana na yo azwaki fièvre nsima ya mangwele mpe yango etungisaki yo. Na ntango yango, information to lisalisi nini olingaki kozwa?",
+      "language": "ln",
+      "start_ms": 60508,
+      "end_ms": 71631,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "df917374-31f8-458b-bf83-a222173d7d88",
+      "question_id": "information_needs",
+      "speaker": "participant",
+      "text": "Nalingaki koyeba nini nasengeli kosala mpo na fièvre.",
+      "language": "unknown",
+      "start_ms": 72669,
+      "end_ms": 76814,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "6900b892-d53f-48a2-8f6d-79ff46d13f98",
+      "question_id": "decision_source",
+      "speaker": "agent",
+      "text": "Olingaki koyeba nini osengeli kosala mpo na fièvre. Toli ya nani to makambo oyo oyokaki epai ya nani nde esalisaki yo na mikano na yo ya mangwele?",
+      "language": "ln",
+      "start_ms": 78806,
+      "end_ms": 90264,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "c0ee9a2f-e66b-4b4b-a970-7d1af6967b3a",
+      "question_id": "decision_source",
+      "speaker": "participant",
+      "text": "Libota na ngai nde esalisaki ngai kozwa mikambo.",
+      "language": "unknown",
+      "start_ms": 94317,
+      "end_ms": 97669,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "2ed5206e-5bcb-4cd0-b334-da120f5d75fc",
+      "question_id": "additional_thoughts",
+      "speaker": "agent",
+      "text": "Libota na yo nde esalisaki yo kozwa mikano. Olingi kobakisa likambo mosusu na makanisi na yo?",
+      "language": "ln",
+      "start_ms": 98576,
+      "end_ms": 99108,
+      "interrupted": true,
+      "delivery": "partial",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "a9ffc2c1-7af8-41c6-aa52-9cb552b01038",
+      "question_id": "decision_source",
+      "speaker": "participant",
+      "text": "Je corrige. C'est l'avis du médecin qui influence le plus mes décisions concernant la vaccination.",
+      "language": "unknown",
+      "start_ms": 99108,
+      "end_ms": 104829,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": "c0ee9a2f-e66b-4b4b-a970-7d1af6967b3a"
+    },
+    {
+      "turn_id": "9cd82d33-4687-4d54-83fc-f785e11c6b21",
+      "question_id": "additional_thoughts",
+      "speaker": "agent",
+      "text": "Matɔndi mpo na kobongisa. Olingi kobakisa likambo mosusu?",
+      "language": "ln",
+      "start_ms": 105864,
+      "end_ms": 110833,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "04ff12e8-8d3a-490c-be49-edfc42626842",
+      "question_id": "additional_thoughts",
+      "speaker": "participant",
+      "text": "Te, matondi. Nalingi kaka ete bana baba telama.",
+      "language": "unknown",
+      "start_ms": 111908,
+      "end_ms": 116131,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    },
+    {
+      "turn_id": "84375144-a593-4c94-9431-43af281f9abf",
+      "question_id": null,
+      "speaker": "agent",
+      "text": "Matɔndi, olingi bana bátelema kaka. Matɔndi mingi mpo na ntango na yo. Tikala malamu.",
+      "language": "ln",
+      "start_ms": 117465,
+      "end_ms": 124829,
+      "interrupted": false,
+      "delivery": "complete",
+      "corrects_turn_id": null
+    }
+  ],
+  "findings": [
+    {
+      "question_id": "vaccine_perceptions",
+      "status": "answered",
+      "answer": "Namoni ete mangwele e batelaka bana. Kasi natungisamaka mpe na ba effets secondaires.",
+      "themes": [
+        "Believes vaccines protect children",
+        "Worries about side effects"
+      ],
+      "evidence_turn_ids": [
+        "14e47d5e-50cc-431b-9b94-9bb7ce657d79"
+      ]
+    },
+    {
+      "question_id": "influences",
+      "status": "answered",
+      "answer": "Mwana na ngai azwaki fièvre. Nsima ya mangwele, yango etungisaki ngai.",
+      "themes": [
+        "Child had a fever after vaccination, which caused concern"
+      ],
+      "evidence_turn_ids": [
+        "42c0f89a-2a3d-4bb3-ab54-24da8af81449"
+      ]
+    },
+    {
+      "question_id": "information_needs",
+      "status": "answered",
+      "answer": "Nalingaki koyeba nini nasengeli kosala mpo na fièvre.",
+      "themes": [
+        "Wanted to know what to do about a fever"
+      ],
+      "evidence_turn_ids": [
+        "df917374-31f8-458b-bf83-a222173d7d88"
+      ]
+    },
+    {
+      "question_id": "decision_source",
+      "status": "answered",
+      "answer": "Je corrige. C'est l'avis du médecin qui influence le plus mes décisions concernant la vaccination.",
+      "themes": [
+        "The doctor's opinion most influences vaccination decisions"
+      ],
+      "evidence_turn_ids": [
+        "a9ffc2c1-7af8-41c6-aa52-9cb552b01038"
+      ]
+    },
+    {
+      "question_id": "additional_thoughts",
+      "status": "answered",
+      "answer": "Te, matondi. Nalingi kaka ete bana baba telama.",
+      "themes": [
+        "No additional thoughts; wants children to grow up"
+      ],
+      "evidence_turn_ids": [
+        "04ff12e8-8d3a-490c-be49-edfc42626842"
+      ]
+    }
+  ],
+  "objectives": {
+    "perceptions": "covered",
+    "experiences": "touched",
+    "trust_influence": "covered",
+    "barriers": "touched"
+  },
+  "metrics": [
+    {
+      "turn_id": "d2f02488-5fda-41ff-b17a-eb11251a85ae",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 370,
+        "vad_stop_to_llm_start_ms": 371,
+        "transcript_final_to_llm_start_ms": 1,
+        "llm_ms": 1288,
+        "hold_ms": 0,
+        "tts_first_audio_ms": 187
+      },
+      "response_ms": 1848,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "908bef2a-f2ea-4c7e-a7c9-2ba25585fcd5",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 303,
+        "vad_stop_to_llm_start_ms": 303,
+        "transcript_final_to_llm_start_ms": 0,
+        "llm_ms": 777,
+        "hold_ms": 173,
+        "tts_first_audio_ms": 155
+      },
+      "response_ms": 1409,
+      "interruption_stop_ms": null,
+      "failure": null,
+      "follow_up_fallback": "target_already_answered_or_skipped"
+    },
+    {
+      "turn_id": "6451a605-ffa3-4dd2-963e-0da95d3d6991",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 328,
+        "vad_stop_to_llm_start_ms": 330,
+        "transcript_final_to_llm_start_ms": 1,
+        "llm_ms": 1285,
+        "hold_ms": 3,
+        "tts_first_audio_ms": 167
+      },
+      "response_ms": 1786,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "6900b892-d53f-48a2-8f6d-79ff46d13f98",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 240,
+        "vad_stop_to_llm_start_ms": 241,
+        "transcript_final_to_llm_start_ms": 1,
+        "llm_ms": 1745,
+        "hold_ms": 5,
+        "tts_first_audio_ms": 159
+      },
+      "response_ms": 2154,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "2ed5206e-5bcb-4cd0-b334-da120f5d75fc",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": -249,
+        "vad_stop_to_llm_start_ms": 1,
+        "transcript_final_to_llm_start_ms": 250,
+        "llm_ms": 879,
+        "hold_ms": 27,
+        "tts_first_audio_ms": 161
+      },
+      "response_ms": 1069,
+      "interruption_stop_ms": 3,
+      "failure": "interrupted"
+    },
+    {
+      "turn_id": "9cd82d33-4687-4d54-83fc-f785e11c6b21",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 294,
+        "vad_stop_to_llm_start_ms": 295,
+        "transcript_final_to_llm_start_ms": 0,
+        "llm_ms": 737,
+        "hold_ms": 3,
+        "tts_first_audio_ms": 160
+      },
+      "response_ms": 1197,
+      "interruption_stop_ms": null,
+      "failure": null
+    },
+    {
+      "turn_id": "84375144-a593-4c94-9431-43af281f9abf",
+      "response_kind": "dynamic",
+      "clock_source": "server_monotonic_proxy",
+      "stage_offsets_ms": {
+        "transcript_final_vs_vad_stop_ms": 255,
+        "vad_stop_to_llm_start_ms": 255,
+        "transcript_final_to_llm_start_ms": 0,
+        "llm_ms": 1076,
+        "hold_ms": 2,
+        "tts_first_audio_ms": 156
+      },
+      "response_ms": 1490,
+      "interruption_stop_ms": null,
+      "failure": null
+    }
+  ],
+  "usage": [
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "uncached_input_tokens",
+      "quantity": 484,
+      "currency": "USD",
+      "cost": 4.84e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "cached_input_tokens",
+      "quantity": 0,
+      "currency": "USD",
+      "cost": 0.0,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "output_tokens",
+      "quantity": 5,
+      "currency": "USD",
+      "cost": 2.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "uncached_input_tokens",
+      "quantity": 945,
+      "currency": "USD",
+      "cost": 9.45e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "cached_input_tokens",
+      "quantity": 0,
+      "currency": "USD",
+      "cost": 0.0,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "output_tokens",
+      "quantity": 5,
+      "currency": "USD",
+      "cost": 2.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "uncached_input_tokens",
+      "quantity": 237,
+      "currency": "USD",
+      "cost": 2.37e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "cached_input_tokens",
+      "quantity": 1086,
+      "currency": "USD",
+      "cost": 1.086e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 37,
+      "currency": "USD",
+      "cost": 1.85e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1320,
+      "currency": "USD",
+      "cost": 1.32e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 32,
+      "currency": "USD",
+      "cost": 1.6e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "uncached_input_tokens",
+      "quantity": 249,
+      "currency": "USD",
+      "cost": 2.49e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "cached_input_tokens",
+      "quantity": 1086,
+      "currency": "USD",
+      "cost": 1.086e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 51,
+      "currency": "USD",
+      "cost": 2.55e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1332,
+      "currency": "USD",
+      "cost": 1.332e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 42,
+      "currency": "USD",
+      "cost": 2.1e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "uncached_input_tokens",
+      "quantity": 363,
+      "currency": "USD",
+      "cost": 3.63e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "cached_input_tokens",
+      "quantity": 1124,
+      "currency": "USD",
+      "cost": 1.124e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 51,
+      "currency": "USD",
+      "cost": 2.55e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1484,
+      "currency": "USD",
+      "cost": 1.484e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 56,
+      "currency": "USD",
+      "cost": 2.8e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1541,
+      "currency": "USD",
+      "cost": 1.541e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 53,
+      "currency": "USD",
+      "cost": 2.65e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "uncached_input_tokens",
+      "quantity": 409,
+      "currency": "USD",
+      "cost": 4.09e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "cached_input_tokens",
+      "quantity": 1135,
+      "currency": "USD",
+      "cost": 1.135e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "output_tokens",
+      "quantity": 52,
+      "currency": "USD",
+      "cost": 2.6e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "uncached_input_tokens",
+      "quantity": 448,
+      "currency": "USD",
+      "cost": 4.48e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "cached_input_tokens",
+      "quantity": 1195,
+      "currency": "USD",
+      "cost": 1.195e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification",
+      "unit": "output_tokens",
+      "quantity": 40,
+      "currency": "USD",
+      "cost": 2e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "uncached_input_tokens",
+      "quantity": 456,
+      "currency": "USD",
+      "cost": 4.56e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "cached_input_tokens",
+      "quantity": 1195,
+      "currency": "USD",
+      "cost": 1.195e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 39,
+      "currency": "USD",
+      "cost": 1.95e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1648,
+      "currency": "USD",
+      "cost": 1.648e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 43,
+      "currency": "USD",
+      "cost": 2.15e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "uncached_input_tokens",
+      "quantity": 517,
+      "currency": "USD",
+      "cost": 5.17e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "cached_input_tokens",
+      "quantity": 1246,
+      "currency": "USD",
+      "cost": 1.246e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 11,
+      "currency": "USD",
+      "cost": 5.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1760,
+      "currency": "USD",
+      "cost": 1.76e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 11,
+      "currency": "USD",
+      "cost": 5.5e-06,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "uncached_input_tokens",
+      "quantity": 3,
+      "currency": "USD",
+      "cost": 3e-07,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "cached_input_tokens",
+      "quantity": 1681,
+      "currency": "USD",
+      "cost": 1.681e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_hedge",
+      "unit": "output_tokens",
+      "quantity": 21,
+      "currency": "USD",
+      "cost": 1.05e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "uncached_input_tokens",
+      "quantity": 489,
+      "currency": "USD",
+      "cost": 4.89e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "cached_input_tokens",
+      "quantity": 1195,
+      "currency": "USD",
+      "cost": 1.195e-05,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "classification_primary",
+      "unit": "output_tokens",
+      "quantity": 25,
+      "currency": "USD",
+      "cost": 1.25e-05,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "extraction",
+      "unit": "uncached_input_tokens",
+      "quantity": 983,
+      "currency": "USD",
+      "cost": 9.83e-05,
+      "rate_per_1m_tokens": 0.1,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "extraction",
+      "unit": "cached_input_tokens",
+      "quantity": 0,
+      "currency": "USD",
+      "cost": 0.0,
+      "rate_per_1m_tokens": 0.01,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "request_kind": "extraction",
+      "unit": "output_tokens",
+      "quantity": 387,
+      "currency": "USD",
+      "cost": 0.0001935,
+      "rate_per_1m_tokens": 0.5,
+      "basis": "openai_standard_short_context_list_price_estimate",
+      "pricing_source": "https://platform.openai.com/pricing/"
+    },
+    {
+      "provider": "elevenlabs",
+      "model": "eleven_v4_turbo",
+      "unit": "characters_submitted",
+      "quantity": 881,
+      "currency": "USD",
+      "cost": 0.03524,
+      "rate_per_1000_characters": 0.04,
+      "basis": "public_list_price_estimate",
+      "pricing_source": "https://elevenlabs.io/pricing/api"
+    },
+    {
+      "provider": "elevenlabs",
+      "model": "scribe_v3_live",
+      "unit": "session_seconds",
+      "quantity": 128.613,
+      "currency": "USD",
+      "cost": 0.009646,
+      "rate_per_hour": 0.27,
+      "basis": "public_list_price_estimate",
+      "pricing_source": "https://elevenlabs.io/pricing/api"
+    }
+  ],
+  "extraction_status": "complete"
+}

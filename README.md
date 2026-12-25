@@ -2,9 +2,9 @@
 
 | Deliverable | Where to find it |
 | --- | --- |
-| Walkthrough video | Link pending |
-| Same-run synthetic interview | [Call record](output/sample-audio-call.json) · [Stereo audio](output/sample-audio-call.wav) |
-| Offline verification | `uv run --frozen python -m pytest -q` · `python3 scripts/verify_sample.py output/sample-audio-call.json` |
+| Walkthrough video | [Watch on Google Drive](https://drive.google.com/file/d/11fDPh3iS06uguu6Fpzw8HeVhfHibVln_/view?usp=drive_link) |
+| Same-run synthetic interview | [Dynamic call record](output/sample-dynamic-call.json) · [Stereo audio](output/sample-dynamic-call.wav) |
+| Offline verification | `uv run --frozen python -m pytest -q` · `python3 scripts/verify_sample.py output/sample-dynamic-call.json` |
 | Evaluation and STT benchmark | [Evaluation report](docs/evaluation.md#small-stt-comparison) |
 
 A local Python and Pipecat voice agent conducts a short qualitative research interview in Lingala about vaccine perceptions. It asks open questions, follows up on what the participant says, and produces a structured research record with answers, themes, and links to the transcript. Participants can switch to French, pause to think, interrupt, correct an earlier answer, skip a question, or stop.
@@ -109,7 +109,9 @@ The [sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic 
 
 Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
 
-Hear the [synthetic stereo recording](output/sample-audio-call.wav) and inspect its [same-run JSON](output/sample-audio-call.json). The recording uses the earlier opening. The current prompt explicitly says participants can skip or stop at any time. The [evaluation notes](docs/evaluation.md#testing) explain how a transcription error changed a finding. To save a new synthetic PCM recording, add `--capture-synthetic-audio` to the `--pcm` harness command.
+The featured [dynamic recording](output/sample-dynamic-call.wav) and [matching record](output/sample-dynamic-call.json) capture the same call. The caller responds turn by turn, and the harness schedules a prepared correction during playback after the original answer is saved.
+
+Hear the [earlier synthetic stereo recording](output/sample-audio-call.wav) and inspect its [same-run JSON](output/sample-audio-call.json). The recording uses the earlier opening. The current prompt explicitly says participants can skip or stop at any time. The [evaluation notes](docs/evaluation.md#testing) explain how a transcription error changed a finding. To save a new synthetic PCM recording, add `--capture-synthetic-audio` to the `--pcm` harness command.
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 
