@@ -165,7 +165,8 @@ class LunaInterviewer:
         self.pending_usage.add(warmup)
         warmup.add_done_callback(self.pending_usage.discard)
         return (
-            "Mbote, nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika. "
+            "Mbote, nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika "
+            "lisolo ntango nyonso. "
             "Ba service ya libándá ekokoma mongongo na yo, AI ekotalela makomi, "
             "mpe tokobomba makomi awa. Ondimi?"
         )

@@ -109,7 +109,7 @@ The [sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic 
 
 Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
 
-Hear the [synthetic stereo recording](output/sample-audio-call.wav) and inspect its [same-run JSON](output/sample-audio-call.json). To save a new synthetic PCM recording, add `--capture-synthetic-audio` to the `--pcm` harness command.
+Hear the [synthetic stereo recording](output/sample-audio-call.wav) and inspect its [same-run JSON](output/sample-audio-call.json). The recording uses the earlier opening. The current prompt explicitly says participants can skip or stop at any time. The [evaluation notes](docs/evaluation.md#testing) explain how a transcription error changed a finding. To save a new synthetic PCM recording, add `--capture-synthetic-audio` to the `--pcm` harness command.
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 
