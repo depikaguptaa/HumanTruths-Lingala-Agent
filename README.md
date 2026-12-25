@@ -1,8 +1,8 @@
-# Lingala voice interview
+# Lingala qualitative research interview
 
-A local Python and Pipecat agent conducts a short interview about vaccine perceptions in Lingala. It asks for verbal consent, checks that the participant is at least 18, asks an open question and a follow-up, then closes the interview. Participants can switch to French, interrupt, skip a question or stop.
+A local Python and Pipecat voice agent conducts a short qualitative research interview in Lingala about vaccine perceptions. It asks open questions, follows up on what the participant says, and produces a structured research record with answers, themes, and links to the transcript. Participants can switch to French, pause to think, interrupt, correct an earlier answer, skip a question, or stop.
 
-In the [sample interview](output/sample-call.json), the caller first names their family as the main influence on their vaccination decisions. They interrupt the next question in French to clarify that they mainly follow their doctor’s advice. The record preserves the first answer, marks the interrupted prompt, and cites the correction in the final finding.
+In the [sample interview](output/sample-call.json), the participant first names their family as the main influence on their vaccination decisions. They interrupt the next question in French to clarify that they mainly follow their doctor’s advice. The record preserves the original answer, marks the interrupted prompt as partial, and gives the `decision_source` finding a single evidence link to the corrected turn. That makes the evidence traceable even when the participant interrupts and switches languages.
 
 Check those links without credentials or a microphone.
 
@@ -11,6 +11,30 @@ python3 scripts/verify_sample.py output/sample-call.json
 ```
 
 This checks the saved record’s structure. It does not replay the audio or assess Lingala fluency.
+
+## Research design
+
+The interview explores four research objectives:
+
+| Objective | What the interviewer explores |
+| --- | --- |
+| Perceptions of vaccines | How participants view vaccination and what shapes their views. |
+| Personal and family experiences | What participants or their families experienced and how they understood it. |
+| Trust and sources of influence | Whose advice participants trust and how it shapes their decisions. |
+| Barriers to vaccination | Concerns, unanswered questions, and gaps in information or support that participants describe. |
+
+These objectives guide the questions and follow-ups. A short interview may leave an objective unanswered if the participant skips it or stops.
+
+Python enforces verbal consent and the 18+ eligibility gate. The language model classifies what the participant said. Deterministic Python rules decide whether the interview can proceed, whether to clarify, and when to close. Unresolved consent or eligibility keeps research questions closed.
+
+A retained answer points to the participant’s words in the saved transcript through `evidence_turn_ids`. The application checks that the cited turns support the relevant question and include the source answer. Themes are interpretations that reviewers can check against those turns. When a participant corrects an answer, `corrects_turn_id` links the revision to its predecessor, and the final finding uses the corrected answer as evidence.
+
+## Design principles
+
+- **Protocol is code, not prompt.** Python owns the interview state, eligibility gates, and decisions to proceed or close. The model helps interpret speech and generate grounded follow-ups.
+- **Evidence over themes.** Keep the participant’s words and source links. If theme extraction fails, preserve the answers and evidence.
+- **Interruptions are first-class.** New speech stops playback and cancels pending reply work. The record distinguishes partial prompts from completed ones. In one live local PCM call, the harness measured a 108 ms stop on a backchannel and a 131 ms stop on an interrupted correction.
+- **Low-resource language realism.** Exercise Lingala and French in the same call, including pauses, ambiguous transcripts, and short acknowledgments. Synthetic calls make these cases repeatable. No native Lingala speaker reviewed the language quality.
 
 ## Run locally
 
@@ -48,6 +72,7 @@ docker compose exec -T agent python -u - --execute --pcm --edge-case natural dyn
 ```
 
 Use `--edge-case correction`, `medical_advice`, `hallucination`, `interruption`, `thinking_pause`, `code_switch` or `prompt_injection` to run one focused behavior at a time. These calls make extra paid model and caller TTS requests. Caller simulator usage is printed separately and is not included in the agent call's cost estimate. Fixed scenarios remain available for repeatable protocol and audio regression checks.
+
 The simulator varies between a parent, shift worker and grandparent. Set `CALLER_PERSONA` to `parent`, `worker` or `grandparent` for a specific profile. Correction, medical advice and hallucination scenarios require the parent. Review the transcript to verify the intended behavior occurred.
 
 To verify the correction in the [sample record](output/sample-call.json), run the controlled PCM scenario. It injects a pause in the first research answer and starts the correction during agent playback. The harness checks for an interrupted agent turn and checks that the decision-source finding cites the correction.
@@ -64,7 +89,9 @@ For protocol tests with mocked providers, run `uv run --frozen python -m pytest 
 
 ## Output
 
-[Sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic caller switching between Lingala and French in the `rich` scenario. The caller interrupts to correct whose advice they follow. The `decision_source` finding cites the correction. It shows the transcript, answers, themes, supporting turn IDs and timings. Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
+The [sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic caller switching between Lingala and French in the `rich` scenario. It contains the transcript, answers, themes, supporting turn IDs, and timings. The `decision_source` finding cites **only the corrected turn** about following the doctor’s advice. The caller’s original family answer remains in the transcript and is linked from the correction. This demonstrates evidence integrity under interruption and code-switching.
+
+Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 
@@ -88,7 +115,7 @@ flowchart TD
     I --> J["Findings cite the current answer"]
 ```
 
-Python controls consent and adult eligibility. It gives the caller time to finish a thought and uses an approved question if a generated follow-up is invalid.
+Python gives the caller time to finish a thought and uses an approved question if a generated follow-up is invalid.
 
 In Docker, the scripted Lingala/French interview completed with five findings that matched the scripted answers. Across its 11 replies, the median gap from the caller’s last voiced frame to first reply audio was 1,657 ms and p95 was 2,150 ms. The harness measured a 144 ms interruption stop. The separate checked-in sample measured 99 ms. Browser timing can differ.
 
