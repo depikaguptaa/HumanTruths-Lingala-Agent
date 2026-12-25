@@ -291,6 +291,12 @@
       "corrects_turn_id": null
     }
   ],
+  "objectives": {
+    "perceptions": "covered",
+    "experiences": "touched",
+    "trust_influence": "covered",
+    "barriers": "touched"
+  },
   "findings": [
     {
       "question_id": "vaccine_perceptions",

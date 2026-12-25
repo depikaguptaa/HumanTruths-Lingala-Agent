@@ -39,3 +39,23 @@ def grounded_findings(findings, turns):
         ):
             grounded.append(finding)
     return grounded
+
+
+def objective_coverage(findings):
+    """Summarize coverage from already validated findings."""
+    coverage = dict.fromkeys(
+        ("perceptions", "experiences", "trust_influence", "barriers"), "not_touched"
+    )
+    # Open follow-ups can touch an objective without directly asking about it.
+    by_question = {
+        "vaccine_perceptions": ("perceptions", "covered"),
+        "influences": ("experiences", "touched"),
+        "decision_source": ("trust_influence", "covered"),
+        "information_needs": ("barriers", "touched"),
+    }
+    for finding in findings:
+        match = by_question.get(finding["question_id"])
+        if match:
+            objective, status = match
+            coverage[objective] = status
+    return coverage

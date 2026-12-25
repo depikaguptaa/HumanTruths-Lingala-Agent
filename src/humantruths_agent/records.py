@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .evidence import grounded_findings
+from .evidence import grounded_findings, objective_coverage
 from .stt_config import stt_identity
 
 
@@ -128,6 +128,7 @@ class CallRecord:
                 "schema_version": 1,
                 "call_id": self.call_id,
                 "outcome": outcome,
+                "objectives": objective_coverage([]),
             }
             if self.usage:
                 payload["usage"] = self.usage
@@ -151,6 +152,7 @@ class CallRecord:
             },
             "turns": [asdict(turn) for turn in self.turns],
             "findings": self.findings,
+            "objectives": objective_coverage(self.findings),
             "metrics": self.metrics,
             "usage": self.usage,
             "extraction_status": self.extraction_status,

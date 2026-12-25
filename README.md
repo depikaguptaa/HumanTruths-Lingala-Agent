@@ -23,7 +23,7 @@ The interview explores four research objectives:
 | Trust and sources of influence | Whose advice participants trust and how it shapes their decisions. |
 | Barriers to vaccination | Concerns, unanswered questions, and gaps in information or support that participants describe. |
 
-These objectives guide the questions and follow-ups. A short interview may leave an objective unanswered if the participant skips it or stops.
+These objectives guide the questions and follow-ups. A short interview may leave an objective unanswered if the participant skips it or stops. The call record tracks which objectives received grounded evidence.
 
 Python enforces verbal consent and the 18+ eligibility gate. The language model classifies what the participant said. Deterministic Python rules decide whether the interview can proceed, whether to clarify, and when to close. Unresolved consent or eligibility keeps research questions closed.
 

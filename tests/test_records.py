@@ -2,6 +2,7 @@ import json
 import stat
 import time
 
+from humantruths_agent.evidence import objective_coverage
 from humantruths_agent.records import CallRecord
 
 
@@ -23,6 +24,7 @@ def test_pre_eligibility_record_has_no_transcript(tmp_path) -> None:
     payload = json.loads(path.read_text())
     assert payload == {
         "schema_version": 1,
+        "objectives": objective_coverage([]),
         "call_id": record.call_id,
         "outcome": "declined",
         "usage": record.usage,
@@ -54,6 +56,7 @@ def test_withdrawal_discards_transcript_even_after_eligibility(tmp_path) -> None
     payload = json.loads(path.read_text())
     assert payload == {
         "schema_version": 1,
+        "objectives": objective_coverage([]),
         "call_id": record.call_id,
         "outcome": "withdrawn",
     }
@@ -117,4 +120,11 @@ def test_finish_keeps_only_findings_grounded_in_current_participant_evidence(tmp
         supported,
     ]
     path = record.finish("completed", consent=True, adult_confirmed=True)
-    assert json.loads(path.read_text())["findings"] == [supported]
+    payload = json.loads(path.read_text())
+    assert payload["findings"] == [supported]
+    assert payload["objectives"] == {
+        "perceptions": "not_touched",
+        "experiences": "not_touched",
+        "trust_influence": "covered",
+        "barriers": "not_touched",
+    }

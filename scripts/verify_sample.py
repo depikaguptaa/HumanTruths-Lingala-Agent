@@ -8,7 +8,7 @@ from pathlib import Path
 
 # Allow running directly from a fresh checkout without installing the package.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from humantruths_agent.evidence import grounded_findings
+from humantruths_agent.evidence import grounded_findings, objective_coverage
 
 
 def verify(record):
@@ -24,6 +24,9 @@ def verify(record):
 
     if grounded_findings(record["findings"], turns) != record["findings"]:
         raise ValueError("Every finding must cite participant transcript text containing its answer")
+
+    if record.get("objectives") != objective_coverage(record["findings"]):
+        raise ValueError("Objective coverage must match grounded findings")
 
     question = "decision_source"
     revisions = [
