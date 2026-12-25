@@ -42,6 +42,9 @@ class TurnDecision(BaseModel):
         "unclear",
     ]
     reply: str = Field(min_length=1, max_length=900)
+    follow_up_target: str | None = None
+    follow_up_fallback: str | None = None
+    fixed_reply: str | None = None
     probe_experience: bool = False
     early_answer: bool
     correction_question_id: (
@@ -488,8 +491,8 @@ class LunaInterviewer:
                 follow_up_guidance = "Ask whether they want to add anything else about their views."
         format_instruction = (
             "For non-answer codes return only the letter. "
-            "Return exactly three lines for these answer codes: classification letter, "
-            "acknowledgment or -, follow-up question or -. For these answer codes "
+            "Return exactly four lines for these answer codes: classification letter, "
+            "acknowledgment or -, follow-up question or -, and its target question ID or -. For these answer codes "
             + ", ".join(sorted(personalized_codes))
             + ", add one brief, warm acknowledgment in conversational Lingala on the second "
             "line. Reflect one specific fact or feeling the participant actually stated. "
@@ -504,7 +507,12 @@ class LunaInterviewer:
                 if follow_up_guidance
                 else "Put - on the third line. The application appends its approved closing line.\n"
             )
-            + "Do not invent facts, reassure, judge, or give advice. If no safe acknowledgment "
+            + "On the fourth line, label the question's actual topic: influences for what shaped "
+            "the participant’s view or experience, information_needs for wanted information or "
+            "support, decision_source for whose advice they follow, additional_thoughts for an "
+            "open invitation to add anything, or vaccine_perceptions for vaccine views. "
+            "Use - if no question or if the topic cannot be identified. "
+            "Do not invent facts, reassure, judge, or give advice. If no safe acknowledgment "
             "fits, put - on the second line.\n"
             if personalized_codes
             else "Return only one uppercase letter. "
@@ -666,7 +674,7 @@ class LunaInterviewer:
             selected_follow_up_goal
             and generated_question
             and len(generated_question) <= 240
-            and generated_question.count("?") == 1
+            and sum(generated_question.count(mark) for mark in ("?", "？")) <= 1
             and "\n" not in generated_question
         )
         # STT sometimes formats a spoken age as a thousands-separated number.
@@ -680,6 +688,18 @@ class LunaInterviewer:
             reply = " ".join(parts) or fixed_reply
         return TurnDecision(
             intent=intent,
+            follow_up_target=(
+                generated_lines[2].strip()
+                if use_dynamic_question and intent == "answer" and len(generated_lines) == 3
+                else None
+            ),
+            fixed_reply=fixed_reply if use_dynamic_question and intent == "answer" else None,
+            follow_up_fallback=(
+                "invalid_generated_question"
+                if intent == "answer" and generated_question and selected_follow_up_goal
+                and not use_dynamic_question
+                else None
+            ),
             probe_experience=code == "X" and intent == "answer",
             reply=reply,
             early_answer=code == "E" and intent == "adult",

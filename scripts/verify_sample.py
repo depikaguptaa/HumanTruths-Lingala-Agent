@@ -25,7 +25,9 @@ def verify(record):
     if grounded_findings(record["findings"], turns) != record["findings"]:
         raise ValueError("Every finding must cite participant transcript text containing its answer")
 
-    if record.get("objectives") != objective_coverage(record["findings"]):
+    if record.get("objectives") != objective_coverage(
+        record["findings"], record.get("skipped_question_ids", ())
+    ):
         raise ValueError("Objective coverage must match grounded findings")
 
     question = "decision_source"

@@ -1345,4 +1345,33 @@ async def test_stopping_vaccines_as_research_answer_keeps_interview_open(tmp_pat
     assert c.flow.stage == Stage.FOLLOW_UP
     assert c.flow.outcome is None
     assert c.flow.answers["vaccine_perceptions"] == text
-    assert any(turn.text == text and turn.speaker == "participant" for turn in c.record.turns)
+    saved = json.loads((tmp_path / f"{c.record.call_id}.json").read_text())
+    assert saved["ended_at"] is None
+    assert any(turn["text"] == text and turn["speaker"] == "participant" for turn in saved["turns"])
+
+
+async def test_generated_follow_up_to_closed_topic_uses_fixed_question(tmp_path):
+    for status in ("answered", "skipped"):
+        draft = TurnDecision(
+            intent="answer",
+            reply="How do you feel about vaccines?",
+            fixed_reply="What shaped your view?",
+            follow_up_target="vaccine_perceptions",
+            early_answer=False,
+        )
+        c = InterviewController(ScriptedLuna([draft]), tmp_path / status)
+        c.flow.mark_consent_disclosure_delivered()
+        c.flow.transition("consent_yes", "I agree.")
+        c.flow.transition("adult", "I am 30.")
+        c.flow.stage = Stage.FOLLOW_UP
+        c.flow.follow_up = "influences"
+        c.flow.answer_status["vaccine_perceptions"] = status
+        c.question_id = "influences"
+        c.record = CallRecord(tmp_path / status)
+        c._speak = AsyncMock()
+
+        text = "My child had a fever."
+        await c._handle_turn(text, TranscriptionFrame(text, "participant", ""), task_id=0)
+
+        c._speak.assert_awaited_once_with("What shaped your view?")
+        assert c.record.metrics[-1]["follow_up_fallback"] == "target_already_answered_or_skipped"

@@ -1,6 +1,6 @@
 # Research evaluation
 
-## Research protocol rules
+## Protocol rules
 
 The model classifies participant speech. Python applies the following rules to the resulting decisions and the saved record.
 
@@ -8,7 +8,11 @@ The model classifies participant speech. Python applies the following rules to t
 - Explicit withdrawal ends the call. A statement about stopping vaccines or vaccination is research content when it does not request an end to participation.
 - At the gates, silence triggers one reminder. Continued silence closes the call as `unconfirmed`.
 - After a correction, only the latest correcting turn can support the finding for that question.
-- Objective coverage is computed only from findings that pass verbatim evidence validation.
+- Objective coverage comes from findings that pass verbatim evidence validation and explicit skips recorded by Python.
+
+- Before speech, Python checks that a generated question is labeled for the next open protocol topic.
+- Drafts targeting answered or skipped topics, missing a valid topic label, or containing multiple question marks fall back to an approved fixed reply.
+- The saved turn metric records the fallback reason. Topic labels come from the model.
 
 ## Evidence and findings
 
@@ -18,7 +22,7 @@ The [sample verifier](../scripts/verify_sample.py) checks the saved record again
 
 ## Objective coverage
 
-The final record reports `covered`, `touched`, or `not_touched` for each objective. Coverage is derived only from grounded findings, using the question each finding answers.
+The final record reports `covered`, `touched`, `not_touched`, or `skipped` for each objective. Grounded findings take precedence over explicit skips. The optional `skipped_question_ids` field records which questions were skipped.
 
 | Objective | Research focus | Sample status |
 | --- | --- | --- |
@@ -41,7 +45,7 @@ See the [conversation checks](../README.md#conversation-checks) for the distinct
 
 ## Testing
 
-The suite has 176 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
+The suite has 178 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
 
 ## Limitations
 

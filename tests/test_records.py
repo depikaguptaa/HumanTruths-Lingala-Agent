@@ -5,6 +5,7 @@ import time
 import pytest
 
 from humantruths_agent.evidence import objective_coverage
+from humantruths_agent.flow import InterviewFlow
 from humantruths_agent.records import CallRecord
 
 
@@ -111,6 +112,13 @@ def test_finish_keeps_only_findings_grounded_in_current_participant_evidence(tmp
             "evidence_turn_ids": ids,
         }
 
+    flow = InterviewFlow()
+    flow.mark_consent_disclosure_delivered()
+    flow.transition("consent_yes", "I agree.")
+    flow.transition("adult", "I am 30.")
+    flow.transition("skip", "Please skip this question.")
+    skipped = tuple(q for q, status in flow.answer_status.items() if status == "skipped")
+
     supported = finding("Actually, my doctor.", [correction.turn_id])
     record.findings = [
         finding("My family.", [original.turn_id]),
@@ -121,11 +129,14 @@ def test_finish_keeps_only_findings_grounded_in_current_participant_evidence(tmp
         finding("Actually, my doctor.", []),
         supported,
     ]
-    path = record.finish("completed", consent=True, adult_confirmed=True)
+    path = record.finish(
+        "completed", consent=True, adult_confirmed=True, skipped_question_ids=skipped
+    )
     payload = json.loads(path.read_text())
     assert payload["findings"] == [supported]
+    assert payload["skipped_question_ids"] == ["vaccine_perceptions"]
     assert payload["objectives"] == {
-        "perceptions": "not_touched",
+        "perceptions": "skipped",
         "experiences": "not_touched",
         "trust_influence": "covered",
         "barriers": "not_touched",
@@ -172,3 +183,23 @@ def test_one_invalid_citation_drops_otherwise_grounded_finding(tmp_path, invalid
     payload = json.loads(path.read_text())
     assert payload["findings"] == []
     assert set(payload["objectives"].values()) == {"not_touched"}
+
+
+def test_sample_verifier_runs_from_checkout_without_installing_package():
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, "-S", "scripts/verify_sample.py", "output/sample-call.json"],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(result.stdout)["finding_evidence"]

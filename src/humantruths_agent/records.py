@@ -109,7 +109,14 @@ class CallRecord:
         self._atomic_json(destination, payload)
         return destination
 
-    def finish(self, outcome: str, *, consent: bool, adult_confirmed: bool) -> Path | None:
+    def finish(
+        self,
+        outcome: str,
+        *,
+        consent: bool,
+        adult_confirmed: bool,
+        skipped_question_ids: tuple[str, ...] = (),
+    ) -> Path | None:
         self.ended_at = utc_now()
         if outcome in {"declined", "ineligible", "unconfirmed", "withdrawn"} or not (
             consent and adult_confirmed
@@ -152,13 +159,15 @@ class CallRecord:
             },
             "turns": [asdict(turn) for turn in self.turns],
             "findings": self.findings,
-            "objectives": objective_coverage(self.findings),
+            "objectives": objective_coverage(self.findings, skipped_question_ids),
             "metrics": self.metrics,
             "usage": self.usage,
             "extraction_status": self.extraction_status,
         }
         self._ensure_private_directory(self.output_dir)
         destination = self.output_dir / f"{self.call_id}.json"
+        if skipped_question_ids:
+            payload["skipped_question_ids"] = list(skipped_question_ids)
         self._atomic_json(destination, payload)
         return destination
 

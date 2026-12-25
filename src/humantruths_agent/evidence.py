@@ -41,8 +41,8 @@ def grounded_findings(findings, turns):
     return grounded
 
 
-def objective_coverage(findings):
-    """Summarize coverage from already validated findings."""
+def objective_coverage(findings, skipped_question_ids=()):
+    """Summarize validated findings and explicit skips."""
     coverage = dict.fromkeys(
         ("perceptions", "experiences", "trust_influence", "barriers"), "not_touched"
     )
@@ -53,6 +53,9 @@ def objective_coverage(findings):
         "decision_source": ("trust_influence", "covered"),
         "information_needs": ("barriers", "touched"),
     }
+    for question in skipped_question_ids:
+        if question in by_question:
+            coverage[by_question[question][0]] = "skipped"
     for finding in findings:
         match = by_question.get(finding["question_id"])
         if match:

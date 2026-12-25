@@ -6,10 +6,10 @@ See the [research evaluation](docs/evaluation.md) for evidence rules, objective 
 
 - Findings are retained only when every cited participant turn contains the answer verbatim. After a correction, only the latest correcting turn is cited.
 - In one live local PCM interview, playback stopped in **108 ms** for a backchannel and **131 ms** for an interrupted correction.
-- The final record tracks objective coverage (`covered`, `touched`, or `not_touched`) derived only from grounded findings.
-- **176 offline tests** cover research integrity and conversation rules, with no API keys required.
+- The final record tracks objective coverage (`covered`, `touched`, `not_touched`, or `skipped`) derived from grounded findings and explicit skips.
+- **178 offline tests** cover research integrity and conversation rules, with no API keys required.
 
-See the [evaluation document](docs/evaluation.md#research-protocol-rules) for the full protocol rules and test coverage.
+See the [evaluation document](docs/evaluation.md#protocol-rules) for the full protocol rules and test coverage.
 
 In the [sample interview](output/sample-call.json), the participant first names their family as the main influence on their vaccination decisions. They interrupt the next question in French to clarify that they mainly follow their doctor’s advice. The record preserves the original answer, marks the interrupted prompt as partial, and gives the `decision_source` finding a single evidence link to the corrected turn. That makes the evidence traceable even when the participant interrupts and switches languages.
 
@@ -94,7 +94,7 @@ For a separate, model-driven conversation, use the same command with `--edge-cas
 
 The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
 
-For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 176 offline tests and requires no API keys.
+For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 178 offline tests and requires no API keys.
 
 ## Output
 

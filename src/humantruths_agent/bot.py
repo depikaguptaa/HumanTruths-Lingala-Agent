@@ -583,6 +583,17 @@ class InterviewController(FrameProcessor):
                 correction_question_id=correction_target,
                 probe_experience=decision.probe_experience,
             )
+            # The model labels its draft. Python only accepts the next open protocol topic.
+            if decision.intent == "answer" and decision.fixed_reply is not None:
+                target = decision.follow_up_target
+                if self.flow.answer_status.get(target) in {"answered", "skipped"}:
+                    decision.follow_up_fallback = "target_already_answered_or_skipped"
+                elif target is None or target != transition.question_id:
+                    decision.follow_up_fallback = "target_not_next_question"
+                elif sum(decision.reply.count(mark) for mark in ("?", "？")) > 1:
+                    decision.follow_up_fallback = "multiple_questions"
+                if decision.follow_up_fallback:
+                    decision.reply = decision.fixed_reply
             if transition.outcome in {"incomplete", "unconfirmed"}:
                 decision.reply = "Matɔndi mpo na ntango na yo. Tikala malamu."
             self.unclear_count = self.flow.clarifications
@@ -700,6 +711,8 @@ class InterviewController(FrameProcessor):
                     "interruption_stop_ms": None,
                     "failure": None,
                 }
+                if decision.follow_up_fallback:
+                    metric["follow_up_fallback"] = decision.follow_up_fallback
                 self.record.metrics.append(metric)
                 self.record.checkpoint()
                 self.active_turn_metric = metric
@@ -859,6 +872,10 @@ class InterviewController(FrameProcessor):
             outcome,
             consent=self.flow.consent_confirmed,
             adult_confirmed=self.flow.adult_confirmed,
+            skipped_question_ids=tuple(
+                question for question, status in self.flow.answer_status.items()
+                if status == "skipped"
+            ),
         )
         if outcome in {"declined", "ineligible", "unconfirmed", "withdrawn"}:
             self.pending_gate_turns.clear()
