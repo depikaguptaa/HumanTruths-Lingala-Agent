@@ -1,8 +1,18 @@
 # Research evaluation
 
-## Evidence integrity
+## Research protocol rules
 
-A finding is retained only when every `evidence_turn_id` resolves to a participant turn for the same question and the answer appears verbatim in each cited turn. After a correction, the finding may cite only the latest correcting turn for that question. The original answer remains in the transcript, linked by `corrects_turn_id`.
+The model classifies participant speech. Python applies the following rules to the resulting decisions and the saved record.
+
+- Research questions open only after verbal consent and confirmation that the participant is at least 18. Unresolved or ambiguous replies keep the gates closed. If either gate remains unconfirmed, the final record contains no participant content.
+- Explicit withdrawal ends the call. A statement about stopping vaccines or vaccination is research content when it does not request an end to participation.
+- At the gates, silence triggers one reminder. Continued silence closes the call as `unconfirmed`.
+- After a correction, only the latest correcting turn can support the finding for that question.
+- Objective coverage is computed only from findings that pass verbatim evidence validation.
+
+## Evidence and findings
+
+A finding is retained only when every `evidence_turn_id` resolves to a participant turn for the same question and the answer appears verbatim in each cited turn. After a correction, the finding may cite only the latest correcting turn for that question. The original answer remains in the transcript, linked by `corrects_turn_id`. Themes are interpretations. Reviewers should check them against the cited participant turns.
 
 The [sample verifier](../scripts/verify_sample.py) checks the saved record against these rules. [Offline tests](../tests/test_records.py) cover missing citations, agent turns, mismatched text or questions, and superseded answers. In the [sample call](../output/sample-call.json), the participant interrupts in French to revise whose advice they follow. The `decision_source` finding cites only the corrected turn about following their doctor’s advice.
 
@@ -29,7 +39,11 @@ The final record reports `covered`, `touched`, or `not_touched` for each objecti
 
 See the [conversation checks](../README.md#conversation-checks) for the distinction between offline regressions and live observations.
 
-## Limitations and next steps
+## Testing
+
+The suite has 176 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
+
+## Limitations
 
 The calls use synthetic audio, and no native Lingala speaker reviewed language quality. Verbatim evidence refers to the recorded transcript, which can contain transcription errors. Generated themes can introduce assumptions even when the answer itself is grounded, so reviewers should check them against the cited turns.
 
