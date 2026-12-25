@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import ssl
 import time
 from array import array
@@ -160,6 +161,8 @@ class InterviewController(FrameProcessor):
         self.agent_tts_active = False
         self.interrupted_question: str | None = None
         self.agent_was_interrupted = False
+        self.barge_confirmation_task: asyncio.Task | None = None
+        self.barge_confirmation_seconds = 0.18 if os.getenv("EXPERIMENTAL_BARGE_CONFIRMATION") == "1" else 0
         self.tts_submitted_characters = 0
         self.playback = None
         self.runner_task: PipelineTask | None = None
@@ -167,6 +170,12 @@ class InterviewController(FrameProcessor):
         self.quiet_task = None
         self.reminded = False
         self.media_ready: asyncio.Event | None = None
+
+    async def queue_frame(self, frame, direction=FrameDirection.DOWNSTREAM, callback=None):
+        # An interruption may reset the processor queue before STT finals are consumed.
+        if isinstance(frame, TranscriptionFrame):
+            frame.interruptible = False
+        await super().queue_frame(frame, direction, callback)
 
     def cancel_quiet(self):
         if self.quiet_task and self.quiet_task is not asyncio.current_task():
@@ -239,6 +248,7 @@ class InterviewController(FrameProcessor):
             self.flow.outcome = "incomplete"
             self.cancel_preview()
             self.cancel_quiet()
+            self.cancel_barge_confirmation()
             if self.turn_task and self.turn_task is not asyncio.current_task():
                 self.turn_task.cancel()
                 await asyncio.gather(self.turn_task, return_exceptions=True)
@@ -301,35 +311,33 @@ class InterviewController(FrameProcessor):
             self.current_task_id += 1
             if self.turn_task and not self.turn_task.done():
                 self.turn_task.cancel()
-            if self.agent_tts_active:
-                self.flush_output()
-            # Flush playback before any synchronous checkpoint.
-            await self.push_frame(InterruptionFrame(), FrameDirection.DOWNSTREAM)
-            if self.agent_tts_active:
-                if self.pending_agent_turn is not None:
-                    if self.active_turn_metric:
-                        self.active_turn_metric["failure"] = "interrupted"
-                    self.pending_agent_turn.interrupted = True
-                    self.pending_agent_turn.delivery = "partial"
-                    if self.record:
-                        self.pending_agent_turn.end_ms = self.record.offset_ms(
-                            self.interruption_started
-                        )
-                        self.record.checkpoint()
-                elif self.pending_agent_kind in {"consent", "gate"}:
-                    self._finish_pending_gate_turn(speech_started)
-                    if self.pending_gate_turns:
-                        self.pending_gate_turns[-1].interrupted = True
-                        self.pending_gate_turns[-1].delivery = "partial"
-                self.agent_was_interrupted = True
+            if (
+                self.barge_confirmation_seconds
+                and self.agent_tts_active
+                and self.pending_agent_kind == "interview"
+                and not self.fragments
+            ):
+                self.cancel_barge_confirmation()
+                self.barge_confirmation_task = asyncio.create_task(self._confirm_barge_after_window())
+            else:
+                await self._interrupt_playback()
             await self.push_frame(frame, direction)
             return
         if isinstance(frame, BotStoppedSpeakingFrame):
+            self.cancel_barge_confirmation()
             self.observe_interruption()
             self.observe_tts_stopped()
             if not self.fragments:
                 self.arm_quiet()
         if isinstance(frame, InterimTranscriptionFrame):
+            if self.barge_confirmation_task is not None:
+                tokens = self._overlap_tokens(frame.text)
+                if tokens and (
+                    tokens[0] in {"zela", "tika", "attends", "attendez", "stop"}
+                    or len(tokens) >= 2 and not set(tokens) <= {"mm", "mmh", "mhm", "mh", "hm", "hum", "hmm"}
+                ):
+                    self.cancel_barge_confirmation()
+                    await self._interrupt_playback()
             if self.speaking:
                 text = frame.text.strip()
                 # Only one speculative request per utterance. Repeated text is stable.
@@ -363,6 +371,16 @@ class InterviewController(FrameProcessor):
                 if signature in self.seen_transcriptions:
                     return
                 self.seen_transcriptions.add(signature)
+            if self.barge_confirmation_task is not None:
+                self.cancel_barge_confirmation()
+                tokens = self._overlap_tokens(transcript)
+                # Only recognize isolated overlap cues during research playback.
+                if tokens and set(tokens) <= {"mm", "mmh", "mhm", "mh", "hm", "hum", "hmm", "ee", "iyo", "oui"}:
+                    self.last_speech_start = self.last_speech_end = None
+                    self.interruption_started = None
+                    logger.info("Timing backchannel_kept_playing %.3f", time.monotonic())
+                    return
+                await self._interrupt_playback()
             self.cancel_quiet()
             self.reminded = False
             self.fragments.append(frame)
@@ -370,6 +388,44 @@ class InterviewController(FrameProcessor):
                 self._schedule_turn()
             return
         await self.push_frame(frame, direction)
+
+    def cancel_barge_confirmation(self):
+        if self.barge_confirmation_task is not None:
+            self.barge_confirmation_task.cancel()
+            self.barge_confirmation_task = None
+
+    async def _confirm_barge_after_window(self):
+        await asyncio.sleep(self.barge_confirmation_seconds)
+        self.barge_confirmation_task = None
+        if self.agent_tts_active:
+            await self._interrupt_playback()
+
+    @staticmethod
+    def _overlap_tokens(text):
+        return re.findall(r"[^\W_]+", text.casefold())
+
+    async def _interrupt_playback(self):
+        checkpoint = None
+        if self.agent_tts_active:
+            self.flush_output()
+            self.agent_was_interrupted = True
+            if self.pending_agent_turn is not None:
+                if self.active_turn_metric:
+                    self.active_turn_metric["failure"] = "interrupted"
+                self.pending_agent_turn.interrupted = True
+                self.pending_agent_turn.delivery = "partial"
+                if self.record:
+                    self.pending_agent_turn.end_ms = self.record.offset_ms(self.interruption_started)
+                    checkpoint = self.record
+            elif self.pending_agent_kind in {"consent", "gate"}:
+                self._finish_pending_gate_turn(self.interruption_started or time.monotonic())
+                if self.pending_gate_turns:
+                    self.pending_gate_turns[-1].interrupted = True
+                    self.pending_gate_turns[-1].delivery = "partial"
+        # Stop playback before writing to disk. Delivery state is set before yielding.
+        await self.push_frame(InterruptionFrame(), FrameDirection.DOWNSTREAM)
+        if checkpoint is not None:
+            checkpoint.checkpoint()
 
     def _preview_partial(self):
         if (
@@ -1663,6 +1719,7 @@ async def run_interview(transport, *, on_stage=None, on_agent_turn=None):
         await PipelineRunner().run(task)
     finally:
         controller.cancel_quiet()
+        controller.cancel_barge_confirmation()
         controller.cancel_preview()
         if controller.turn_task and not controller.turn_task.done():
             controller.turn_task.cancel()

@@ -22,3 +22,7 @@ uv.lock.tmp
 *.mp4
 *.pem
 *.key
+
+# Explicitly shared synthetic demo. Other recordings remain ignored.
+!output/sample-audio-call.json
+!output/sample-audio-call.wav

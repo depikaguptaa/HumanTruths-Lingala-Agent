@@ -1,5 +1,12 @@
 # Lingala qualitative research interview
 
+| Deliverable | Where to find it |
+| --- | --- |
+| Walkthrough video | Link pending |
+| Same-run synthetic interview | [Call record](output/sample-audio-call.json) · [Stereo audio](output/sample-audio-call.wav) |
+| Offline verification | `uv run --frozen python -m pytest -q` · `python3 scripts/verify_sample.py output/sample-audio-call.json` |
+| Evaluation and STT benchmark | [Evaluation report](docs/evaluation.md#small-stt-comparison) |
+
 A local Python and Pipecat voice agent conducts a short qualitative research interview in Lingala about vaccine perceptions. It asks open questions, follows up on what the participant says, and produces a structured research record with answers, themes, and links to the transcript. Participants can switch to French, pause to think, interrupt, correct an earlier answer, skip a question, or stop.
 
 See the [research evaluation](docs/evaluation.md) for evidence rules, objective coverage, and measured conversation behavior.
@@ -7,7 +14,7 @@ See the [research evaluation](docs/evaluation.md) for evidence rules, objective 
 - Findings are retained only when every cited participant turn contains the answer verbatim. After a correction, only the latest correcting turn is cited.
 - In one live local PCM interview, playback stopped in **108 ms** for a backchannel and **131 ms** for an interrupted correction.
 - The final record tracks objective coverage (`covered`, `touched`, `not_touched`, or `skipped`) derived from grounded findings and explicit skips.
-- **182 offline tests** cover research integrity and conversation rules, with no API keys required.
+- **185 offline tests** cover research integrity and conversation rules, with no API keys required.
 
 See the [evaluation document](docs/evaluation.md#protocol-rules) for the full protocol rules and test coverage.
 
@@ -94,13 +101,15 @@ For a separate, model-driven conversation, use the same command with `--edge-cas
 
 The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
 
-For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 182 offline tests and requires no API keys.
+For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 185 offline tests and requires no API keys.
 
 ## Output
 
 The [sample call](output/sample-call.json) uses Scribe v3 Live with a synthetic caller switching between Lingala and French in the `rich` scenario. It contains the transcript, answers, themes, supporting turn IDs, and timings. The `decision_source` finding cites **only the corrected turn** about following the doctor’s advice. The caller’s original family answer remains in the transcript and is linked from the correction. This demonstrates evidence integrity under interruption and code-switching.
 
 Each call writes `output/<call_id>.json`. Refusal, unresolved eligibility, underage status and withdrawal produce a minimal record without a transcript.
+
+Hear the [synthetic stereo recording](output/sample-audio-call.wav) and inspect its [same-run JSON](output/sample-audio-call.json). To save a new synthetic PCM recording, add `--capture-synthetic-audio` to the `--pcm` harness command.
 
 The JSON measures time from detected speech end to first agent audio on the server. The WebRTC check measures the gap from the caller's last voiced frame to the first audible reply at the receiving peer. It excludes physical speaker delay.
 

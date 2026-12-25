@@ -45,7 +45,39 @@ See the [conversation checks](../README.md#conversation-checks) for the distinct
 
 ## Testing
 
-The suite has 182 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
+The suite has 185 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
+
+The [stereo synthetic recording](../output/sample-audio-call.wav) and [matching record](../output/sample-audio-call.json) come from one completed local PCM call. The left channel is the caller, and the right is the interviewer. The agent waited through the inserted one-second pause, and the final finding cites the interrupted correction. Scribe misheard part of the resumed clause.
+
+The same call tried an opt-in 180 ms confirmation window for research playback. Its one acknowledgment caused no audible cutoff, but VAD did not fire for that acknowledgment and Scribe merged its text into the next answer. The correction stopped playback in 283 ms, including about 183 ms after VAD onset. The earlier combined call measured 131 ms on its correction. The audio was generated separately, so the two clips are not a controlled latency comparison. The confirmation window stays disabled by default.
+
+Offline resilience tests hold back media events for two seconds during an active turn and reset the Pipecat queue as a final transcript arrives. They verify evidence attribution and exactly-once recording at those boundaries. They do not simulate a provider socket disconnect.
+
+## Small STT comparison
+
+Four synthetic clips: Lingala consent, Lingala age, a mixed Lingala/French concern, and a French skip. Each clip was synthesized once and streamed as identical 16 kHz mono PCM to both providers, with one session per clip. Character error rate compares case-folded letters and digits against the scripted text. Finalization is the time from the end of the clip to the last final transcript, with no manual commit.
+
+| Provider | Finals | Character errors | Median finalization |
+| --- | ---: | ---: | ---: |
+| ElevenLabs Scribe v3 Live | 4/4 | 1/118 (0.8%) | 479 ms |
+| Gladia Solaria-1 | 4/4 | 10/118 (8.5%) | 943 ms |
+
+Gladia labeled both Lingala-only clips as French and distorted the consent phrase. Both providers preserved the French skip exactly. Scribe returned no language labels in this run, so its language labeling was unscored. Removing spaces for character scoring also hides some segmentation errors, such as Gladia merging words in the age response.
+
+Replay with `uv run --frozen python -m scripts.benchmark_stt --execute` from the repository root. This uses paid APIs and regenerates the synthetic clips. The comparison covers these configurations and four scripted clips. It does not establish native-speaker accuracy or end-to-end call latency.
+
+### Narrowband replay
+
+For a paired replay, each newly synthesized clip was sent at its baseline bandwidth and after 8 kHz downsampling. The narrowband clips were then resampled to each session's 16 kHz input format. This isolates bandwidth without simulating a phone codec or network loss. The replay used Scribe's updated default hints, with `nandimi` removed so the hint list does not explicitly bias transcription toward that consent word.
+
+| Audio bandwidth | Scribe finals / CER / median | Gladia finals / CER / median |
+| --- | --- | --- |
+| 16 kHz baseline | 4/4 · 0.8% · 436 ms | 3/4 · 26.3% · 676 ms |
+| 8 kHz narrowband | 4/4 · 0.8% · 381 ms | 3/4 · 25.4% · 688 ms |
+
+Gladia returned no final for Lingala consent in either condition within the 2.5-second silence window. Missing text counts as deleted characters for CER and is excluded from the latency median. Use `uv run --frozen python -m scripts.benchmark_stt --execute --narrowband` to replay both conditions. Four clips are too few to establish a bandwidth effect.
+
+An offline Smart Turn v3.2 spot check on the recorded Lingala opening answer predicted a completed turn both at the inserted pause and after resumed speech. The pause was a false endpoint for this script. Smart Turn stays off. RNNoise was not run because its optional `pyrnnoise` dependency is absent from the current environment.
 
 ## Limitations
 

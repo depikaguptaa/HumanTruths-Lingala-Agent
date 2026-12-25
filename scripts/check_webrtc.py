@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+import wave
 from fractions import Fraction
 from pathlib import Path
 from urllib.parse import quote
@@ -403,7 +404,7 @@ def pcm_resampler():
     return AudioResampler(format="s16", layout="mono", rate=16000)
 
 
-async def local_call(case, clips, folder, before, *, edge_case="natural"):
+async def local_call(case, clips, folder, before, *, edge_case="natural", capture=False):
     from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame, TTSStoppedFrame
     from pipecat.transports.base_input import BaseInputTransport
     from pipecat.transports.base_output import BaseOutputTransport
@@ -416,6 +417,14 @@ async def local_call(case, clips, folder, before, *, edge_case="natural"):
     agent_turns = asyncio.Queue()
     params = TransportParams(audio_in_enabled=True, audio_out_enabled=True, audio_out_10ms_chunks=2)
     ready = asyncio.Event()
+
+    audio_events = []
+    capture_start = time.monotonic()
+
+    def record_audio(channel, audio):
+        if capture and np.any(audio):
+            offset = round((time.monotonic() - capture_start) * 24000)
+            audio_events.append((offset, channel, audio.copy()))
 
     class Source(BaseInputTransport):
         async def start(self, frame):
@@ -442,7 +451,12 @@ async def local_call(case, clips, folder, before, *, edge_case="natural"):
                 return True
             if not isinstance(frame, OutputAudioRawFrame):
                 return False
-            await meter.observe(np.frombuffer(frame.audio, dtype="<i2").astype(np.float32))
+            samples = np.frombuffer(frame.audio, dtype="<i2")
+            if capture:
+                if frame.sample_rate != 24000 or frame.num_channels != 1:
+                    raise RuntimeError("Synthetic capture expects 24 kHz mono output")
+                record_audio(1, samples)
+            await meter.observe(samples.astype(np.float32))
             await asyncio.sleep(len(frame.audio) / (2 * frame.sample_rate * frame.num_channels))
             return True
 
@@ -468,6 +482,8 @@ async def local_call(case, clips, folder, before, *, edge_case="natural"):
         await transport._call_event_handler("on_client_connected", None)
         while True:
             audio = await caller.recv()
+            if capture:
+                record_audio(0, audio.to_ndarray().reshape(-1)[::2])
             # PCM sinks may omit silence frames when no audio is queued.
             if meter.in_speech and time.monotonic() - meter.last_voice >= 0.9:
                 meter.silence_frames = 44
@@ -536,6 +552,23 @@ async def local_call(case, clips, folder, before, *, edge_case="natural"):
             await transport._call_event_handler("on_client_disconnected", None)
         await asyncio.gather(tx, return_exceptions=True)
         await asyncio.wait_for(task, 12)
+    if capture and audio_events:
+        record = latest(folder, before)
+        if record.get("outcome") == "completed":
+            next_offset = [0, 0]
+            aligned = []
+            for offset, channel, audio in audio_events:
+                # Clock jitter can overlap adjacent chunks in the same channel.
+                start = max(offset, next_offset[channel])
+                end = start + len(audio)
+                aligned.append((start, end, channel, audio))
+                next_offset[channel] = end
+            stereo = np.zeros((max(next_offset), 2), dtype="<i2")
+            for start, end, channel, audio in aligned:
+                stereo[start:end, channel] = audio
+            with wave.open(str(folder / f"{record['call_id']}.wav"), "wb") as file:
+                file.setparams((2, 2, 24000, 0, "NONE", "not compressed"))
+                file.writeframes(stereo.tobytes())
 
 
 async def dynamic_interact(simulator, caller, meter, agent_turns, values, folder, before):
@@ -663,6 +696,8 @@ async def main():
     )
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--pcm", action="store_true")
+    parser.add_argument("--capture-synthetic-audio", action="store_true")
+
     parser.add_argument(
         "--edge-case",
         choices=[
@@ -679,6 +714,8 @@ async def main():
         default="natural",
     )
     args = parser.parse_args()
+    if args.capture_synthetic_audio and not args.pcm:
+        parser.error("Synthetic audio capture requires --pcm")
     if "lingala" in args.cases and not args.pcm:
         parser.error("Use --pcm for Lingala-only calls so the caller can follow consent retries")
     if "dynamic" in args.cases and (args.cases != ["dynamic"] or not args.pcm):
@@ -784,7 +821,10 @@ async def main():
         before = set(folder.glob("*.json"))
         try:
             if args.pcm:
-                await local_call(case, clips, folder, before, edge_case=args.edge_case)
+                await local_call(
+                    case, clips, folder, before, edge_case=args.edge_case,
+                    capture=args.capture_synthetic_audio,
+                )
             else:
                 await call(case, clips, folder, before, args.port)
         except Exception as exc:

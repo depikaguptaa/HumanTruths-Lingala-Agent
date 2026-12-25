@@ -1375,3 +1375,101 @@ async def test_generated_follow_up_to_closed_topic_uses_fixed_question(tmp_path)
 
         c._speak.assert_awaited_once_with("What shaped your view?")
         assert c.record.metrics[-1]["follow_up_fallback"] == "target_already_answered_or_skipped"
+
+
+async def test_final_arriving_during_playback_flush_is_saved_exactly_once(tmp_path, monkeypatch):
+    from pipecat.frames.frames import InterruptionFrame, TextFrame
+    from pipecat.utils.frame_queue import FrameQueue
+
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    c = InterviewController(
+        ScriptedLuna([TurnDecision(intent="answer", reply="Tell me more?", early_answer=False)]),
+        tmp_path,
+    )
+    c.flow.stage = Stage.OPENING
+    c.flow.consent_confirmed = c.flow.adult_confirmed = True
+    c.question_id = "vaccine_perceptions"
+    c.record = CallRecord(tmp_path)
+    c.pending_agent_turn = c.record.add_turn(c.question_id, "agent", "What do you think?")
+    c.pending_agent_kind = "interview"
+    c.agent_tts_active = True
+    c._speak = AsyncMock()
+    direction = FrameDirection.DOWNSTREAM
+    final = TranscriptionFrame("Vaccines protect my children.", "caller", "final-at-flush")
+
+    queue = FrameQueue(frame_getter=lambda item: item[0])
+
+    async def enqueue(self, frame, direction, callback):
+        queue.put_nowait((frame, direction, callback))
+
+    monkeypatch.setattr(FrameProcessor, "queue_frame", enqueue)
+
+    async def push(frame, direction):
+        if isinstance(frame, InterruptionFrame):
+            await c.queue_frame(TextFrame("discard me"), direction)
+            await c.queue_frame(final, direction)
+            queue.reset()
+            assert queue.qsize() == 1
+            preserved, saved_direction, _ = queue.get_nowait()
+            assert preserved is final
+            await c.process_frame(preserved, saved_direction)
+
+    c.push_frame = push
+    await c.process_frame(VADUserStartedSpeakingFrame(), direction)
+    await c.process_frame(final, direction)
+    await c.process_frame(VADUserStoppedSpeakingFrame(), direction)
+    await c.turn_task
+    assert [turn.text for turn in c.record.turns if turn.speaker == "participant"] == [final.text]
+    assert c.record.turns[0].interrupted and c.record.turns[0].delivery == "partial"
+
+
+async def test_two_second_media_gap_inside_active_turn_preserves_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    c = InterviewController(
+        ScriptedLuna([TurnDecision(intent="answer", reply="Tell me more?", early_answer=False)]),
+        tmp_path,
+    )
+    c.flow.stage = Stage.OPENING
+    c.flow.consent_confirmed = c.flow.adult_confirmed = True
+    c.question_id = "vaccine_perceptions"
+    c.record = CallRecord(tmp_path)
+    c.push_frame = AsyncMock()
+    c._speak = AsyncMock()
+    direction = FrameDirection.DOWNSTREAM
+    await c.process_frame(VADUserStartedSpeakingFrame(), direction)
+    await c.process_frame(TranscriptionFrame("Vaccines matter.", "caller", "first"), direction)
+    # Media is absent, so VAD receives no silence frames and stays in the same turn.
+    await asyncio.sleep(2)
+    assert c.turn_task is None
+    await c.process_frame(TranscriptionFrame("They protect my children.", "caller", "second"), direction)
+    await c.process_frame(VADUserStoppedSpeakingFrame(), direction)
+    await c.turn_task
+    answer = next(turn for turn in c.record.turns if turn.speaker == "participant")
+    c.luna.extract = AsyncMock(side_effect=TimeoutError)
+    await c._close("completed")
+    saved = json.loads((tmp_path / f"{c.record.call_id}.json").read_text())
+    assert answer.text == "Vaccines matter. They protect my children."
+    assert saved["findings"][0]["evidence_turn_ids"] == [answer.turn_id]
+
+
+async def test_experimental_overlap_window_ignores_ack_and_releases_urgent_barge(tmp_path, monkeypatch):
+    from pipecat.frames.frames import InterimTranscriptionFrame, InterruptionFrame
+
+    monkeypatch.setenv("EXPERIMENTAL_BARGE_CONFIRMATION", "1")
+    monkeypatch.setattr(FrameProcessor, "process_frame", AsyncMock())
+    direction = FrameDirection.DOWNSTREAM
+    for transcript, cuts in [("Mmh.", False), ("Attends", True)]:
+        c = InterviewController(UncalledLuna(), tmp_path)
+        c.flow.stage = Stage.OPENING
+        c.agent_tts_active = True
+        c.pending_agent_kind = "interview"
+        c.push_frame = AsyncMock()
+        await c.process_frame(VADUserStartedSpeakingFrame(), direction)
+        assert c.barge_confirmation_task is not None
+        frame_type = InterimTranscriptionFrame if cuts else TranscriptionFrame
+        await c.process_frame(frame_type(transcript, "caller", "1"), direction)
+        assert c.barge_confirmation_task is None
+        assert sum(
+            isinstance(call.args[0], InterruptionFrame) for call in c.push_frame.await_args_list
+        ) == int(cuts)
+        assert not c.fragments
