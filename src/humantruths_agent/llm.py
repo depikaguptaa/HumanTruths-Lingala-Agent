@@ -165,10 +165,9 @@ class LunaInterviewer:
         self.pending_usage.add(warmup)
         warmup.add_done_callback(self.pending_usage.discard)
         return (
-            "Mbote. Nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika "
-            "lisolo ntango nyonso. Ba service ya libándá ekobongola mongongo na yo na "
-            "makomi mpe AI ekotalela yango. Tokobomba makomi na ordinatɛrɛ oyo. "
-            "Ondimi kosangana mpe ete tósalela yango boye?"
+            "Mbote, nazali AI. Tokosolola mpo na mangwele. Okoki koleka motuna to kotika. "
+            "Ba service ya libándá ekokoma mongongo na yo, AI ekotalela makomi, "
+            "mpe tokobomba makomi awa. Ondimi?"
         )
 
     async def confirmed_turn(self, *, preview=None, **kwargs):
@@ -332,7 +331,11 @@ class LunaInterviewer:
             choices["K"] = (
                 "skip",
                 close if stage == Stage.FINAL_QUESTION else more,
-                "skip question",
+                "explicitly declines to answer the current question or asks to move past it. "
+                "French examples: « Je préfère passer cette question » or "
+                "« Passons à la suivante ». A polite preference is sufficient. "
+                "Choose K over U even if they also ask to continue the interview. "
+                "Use S instead only for an affirmative request to end participation.",
             )
             if stage == Stage.OPENING:
                 choices.update(
@@ -640,11 +643,11 @@ class LunaInterviewer:
         code, separator, generated = code.partition("\n")
         code = code.strip()
         generated_lines = generated.strip().splitlines()
-        # Never let optional generation slots suppress a stop or a safety response.
+        # Ignore extra generation slots for explicit control and correction decisions.
         if (
             separator
             and code not in personalized_codes
-            and code not in {"S", "D", "G", "H", "P", "I", "J", "L", "Z"}
+            and code not in {"S", "D", "G", "H", "K", "P", "I", "J", "L", "Z"}
         ):
             code = "U"
         ack_candidate = generated_lines[0].strip() if generated_lines else "-"
@@ -677,9 +680,11 @@ class LunaInterviewer:
             and sum(generated_question.count(mark) for mark in ("?", "？")) <= 1
             and "\n" not in generated_question
         )
-        # STT sometimes formats a spoken age as a thousands-separated number.
-        # Never silently translate an ambiguous numeric value into an adult decision.
-        if stage == Stage.AGE and code in {"A", "E"} and re.search(r"\d[.,]\d|\d{4,}", transcript):
+        # Ask again when STT produces an ambiguous or implausible numeric age.
+        if stage == Stage.AGE and code in {"A", "E"} and (
+            re.search(r"\d[.,]\d|\d{4,}", transcript)
+            or any(int(n) > 120 for n in re.findall(r"\d+", transcript))
+        ):
             code = "U"
         intent, reply, _ = choices.get(code, choices["U"])
         if intent == "answer":

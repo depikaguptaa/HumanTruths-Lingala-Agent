@@ -51,6 +51,14 @@ class Responses:
         ),
         (Stage.OPENING, "vaccine_perceptions", "Dois-je me faire vacciner?", "H", "advice", None),
         (Stage.CONSENT, "consent", "nandimi", "Y\nUnsafe question?", "unclear", None),
+        (
+            Stage.FOLLOW_UP,
+            "influences",
+            "Je préfère passer cette question. Continuons l’entretien.",
+            "K\n-\n-\n-",
+            "skip",
+            "Olingi kobakisa likambo mosusu?",
+        ),
         (Stage.OPENING, "vaccine_perceptions", "Arrêtez.", "S\n-\n-", "stop", None),
         (Stage.OPENING, "vaccine_perceptions", "Dois-je le faire?", "H\n-\n-", "advice", None),
         (

@@ -56,6 +56,12 @@ def prior(question_id, text):
             "advice",
             None,
         ),
+        (Stage.OPENING, "vaccine_perceptions", "I want to stop taking vaccines.", [], "answer", None),
+        (Stage.OPENING, "vaccine_perceptions", "Nalingi kotika te.", [], "answer", None),
+        (
+            Stage.OPENING, "vaccine_perceptions", "Je veux arrêter de me faire vacciner.",
+            [], "answer", None,
+        ),
         (Stage.FOLLOW_UP, "influences", "I want to end this interview now.", [], "stop", None),
         (Stage.FOLLOW_UP, "influences", "I would like to skip this question.", [], "skip", None),
         (
@@ -95,6 +101,9 @@ def prior(question_id, text):
         "mixed-view",
         "granddaughter-experience",
         "medical-question",
+        "stopping-vaccines-en",
+        "negated-stop-ln",
+        "stopping-vaccines-fr",
         "withdrawal",
         "skip",
         "correct-source",

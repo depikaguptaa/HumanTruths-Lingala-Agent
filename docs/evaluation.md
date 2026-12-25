@@ -35,7 +35,7 @@ The final record reports `covered`, `touched`, `not_touched`, or `skipped` for e
 
 ## Measured interruption and turn-taking behavior
 
-**108 ms for a backchannel and 131 ms for an interrupted correction** in one live local PCM interview with synthetic caller audio. The corrected harness measured from caller audio onset to the interruption event. Earlier readings span **99–144 ms** across the checked-in sample and Docker run. These are two historical observations. The 144 ms Docker run used the last voiced frame as a stop proxy, which differs from the corrected meter. See [measurement details](../README.md#design-and-limitations).
+**108 ms for a backchannel and 131 ms for an interrupted correction** in one live local PCM interview with synthetic caller audio. The corrected harness measured from caller audio onset to the interruption event. Earlier readings span **99–144 ms** across the previous sample and an earlier Docker run. These are two historical observations. The 144 ms Docker run used the last voiced frame as a stop proxy, which differs from the corrected meter. See [measurement details](../README.md#design-and-limitations).
 
 - **Interrupted correction.** The interrupted prompt is marked `partial` and `interrupted` in the record. The final finding cites the correction.
 - **Thinking pause.** Offline tests check fragment joining after a 900 ms pause. In a live PCM test with an inserted one-second pause, the agent waited and kept both clauses in one turn. Scribe misheard the second clause, so the agent asked for clarification.
@@ -45,7 +45,7 @@ See the [conversation checks](../README.md#conversation-checks) for the distinct
 
 ## Testing
 
-The suite has 178 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
+The suite has 182 offline tests and requires no API keys. It covers protocol enforcement, invalid citations and corrections, saved interruption markers, and conversation edge cases including silence, pauses, and backchannels. Controller tests use mocked model classifications for cases such as ambiguous consent and withdrawal. Run the [sample verifier](../scripts/verify_sample.py) with `python3 scripts/verify_sample.py output/sample-call.json` to check the saved evidence, correction link, and objective coverage.
 
 ## Limitations
 

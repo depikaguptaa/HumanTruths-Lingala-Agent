@@ -7,7 +7,7 @@ See the [research evaluation](docs/evaluation.md) for evidence rules, objective 
 - Findings are retained only when every cited participant turn contains the answer verbatim. After a correction, only the latest correcting turn is cited.
 - In one live local PCM interview, playback stopped in **108 ms** for a backchannel and **131 ms** for an interrupted correction.
 - The final record tracks objective coverage (`covered`, `touched`, `not_touched`, or `skipped`) derived from grounded findings and explicit skips.
-- **178 offline tests** cover research integrity and conversation rules, with no API keys required.
+- **182 offline tests** cover research integrity and conversation rules, with no API keys required.
 
 See the [evaluation document](docs/evaluation.md#protocol-rules) for the full protocol rules and test coverage.
 
@@ -94,7 +94,7 @@ For a separate, model-driven conversation, use the same command with `--edge-cas
 
 The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
 
-For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 178 offline tests and requires no API keys.
+For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 182 offline tests and requires no API keys.
 
 ## Output
 
@@ -126,7 +126,7 @@ flowchart TD
 
 Python gives the caller time to finish a thought and uses an approved question if a generated follow-up is invalid.
 
-In Docker, the scripted Lingala/French interview completed with five findings that matched the scripted answers. Across its 11 replies, the median gap from the caller’s last voiced frame to first reply audio was 1,657 ms and p95 was 2,150 ms. The harness measured a 144 ms interruption stop. The separate checked-in sample measured 99 ms. Browser timing can differ.
+In Docker, the scripted Lingala/French interview completed with five findings that matched the scripted answers. Across its 11 replies, the median gap from the caller’s last voiced frame to first reply audio was 1,657 ms and p95 was 2,150 ms. The harness measured a 144 ms interruption stop. The previous sample measured 99 ms with the earlier meter. The current sample measured 109 ms with the corrected PCM meter and a 15.4-second opening. Browser timing can differ.
 
 The consent retest used a rebuilt Docker image. Both ambiguous replies were classified as unclear and the call ended unconfirmed. A clear refusal ended as declined. Neither call stored participant turns. Combining these two retests with the earlier rich, minor, conflicting-age and withdrawal cases gave six expected outcomes in six cases.
 
@@ -143,4 +143,4 @@ In a separate live local PCM correction run, the caller waited for the decision-
 
 One combined live PCM interview also completed with a one-second inserted thinking pause, a backchannel, and an interrupted correction. The agent waited for resumed speech and kept both clauses in one turn. Scribe misheard the second clause, so the agent asked for clarification. The corrected meter measured 108 ms to stop on the backchannel and 131 ms on the correction. The decision-source finding cited only the corrected answer about following the doctor’s advice.
 
-The measured calls and checked-in sample used the same voice for both sides. No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, such as gender in the sample. Check them against the cited turns. Provider failures can leave a call incomplete.
+No native Lingala speaker reviewed the language quality. Scribe sometimes misheard spoken ages, so the agent asks for a yes or no and ends the interview if eligibility remains unclear. Generated themes can introduce assumptions, so check them against the cited turns. Provider failures can leave a call incomplete.

@@ -356,7 +356,7 @@ async def test_advice_boundary_and_disclosure():
     interviewer = LunaInterviewer(api_key="test")
     interviewer.client = FakeClient(SimpleNamespace(intent="H"))
     disclosure = await interviewer.opening()
-    assert "libándá" in disclosure and "Tokobomba makomi" in disclosure
+    assert "libándá" in disclosure and "tokobomba makomi" in disclosure
     decision = await interviewer.turn(
         stage=Stage.OPENING,
         transcript="Dois-je me faire vacciner?",
@@ -393,6 +393,9 @@ def test_extraction_rejects_unasked_questions_invented_quotes_and_wrong_sources(
     [
         ("Nazali na mbula 30.000.", "A", "unclear"),
         ("30,000", "E", "unclear"),
+        ("Nazali na mbula 300.", "A", "unclear"),
+        ("Nazali na mbula 300. Mangwele ezali na ntina.", "E", "unclear"),
+        ("J’ai 120 ans.", "A", "adult"),
         ("J'ai 30 ans.", "A", "adult"),
         ("30.000, arrêtons.", "S", "stop"),
     ],
