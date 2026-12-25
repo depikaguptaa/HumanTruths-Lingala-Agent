@@ -2,6 +2,8 @@ import json
 import stat
 import time
 
+import pytest
+
 from humantruths_agent.evidence import objective_coverage
 from humantruths_agent.records import CallRecord
 
@@ -128,3 +130,45 @@ def test_finish_keeps_only_findings_grounded_in_current_participant_evidence(tmp
         "trust_influence": "covered",
         "barriers": "not_touched",
     }
+
+
+def test_grounded_sample_coverage_matches_all_four_research_objectives():
+    from pathlib import Path
+
+    from scripts.verify_sample import verify
+
+    sample = Path(__file__).resolve().parents[1] / "output" / "sample-call.json"
+    record = json.loads(sample.read_text())
+    result = verify(record)
+    assert record["objectives"] == {
+        "perceptions": "covered",
+        "experiences": "touched",
+        "trust_influence": "covered",
+        "barriers": "touched",
+    }
+    revision = next(turn for turn in record["turns"] if turn.get("corrects_turn_id"))
+    assert result["finding_evidence"] == [revision["turn_id"]]
+
+
+@pytest.mark.parametrize("invalid_citation", ["missing", "agent", "wrong-text", "wrong-question"])
+def test_one_invalid_citation_drops_otherwise_grounded_finding(tmp_path, invalid_citation):
+    record = CallRecord(tmp_path)
+    question = "decision_source"
+    answer = "My doctor."
+    valid = record.add_turn(question, "participant", answer)
+    invalid_ids = {
+        "missing": "unknown-id",
+        "agent": record.add_turn(question, "agent", answer).turn_id,
+        "wrong-text": record.add_turn(question, "participant", "My family.").turn_id,
+        "wrong-question": record.add_turn("influences", "participant", answer).turn_id,
+    }
+    record.findings = [{
+        "question_id": question,
+        "status": "answered",
+        "answer": answer,
+        "evidence_turn_ids": [valid.turn_id, invalid_ids[invalid_citation]],
+    }]
+    path = record.finish("completed", consent=True, adult_confirmed=True)
+    payload = json.loads(path.read_text())
+    assert payload["findings"] == []
+    assert set(payload["objectives"].values()) == {"not_touched"}

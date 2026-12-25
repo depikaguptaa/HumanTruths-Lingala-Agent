@@ -85,7 +85,7 @@ For a separate, model-driven conversation, use the same command with `--edge-cas
 
 The caller simulator uses `OPENAI_MODEL` unless `OPENAI_SIMULATOR_MODEL` is set.
 
-For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. These tests require no API keys.
+For protocol tests with mocked providers, run `uv run --frozen python -m pytest -q` with [uv](https://docs.astral.sh/uv/) installed. The suite has 176 offline tests and requires no API keys.
 
 ## Output
 

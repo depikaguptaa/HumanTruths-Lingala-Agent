@@ -205,6 +205,7 @@ async def test_withdrawal_removes_checkpoint_before_closing_speech(tmp_path) -> 
     assert payload["schema_version"] == 1
     assert payload["call_id"] == controller.record.call_id
     assert payload["outcome"] == "withdrawn"
+    assert controller.flow.stage == Stage.CLOSED
     assert "turns" not in payload
     assert {item["unit"] for item in payload["usage"]} >= {
         "session_seconds",
@@ -459,6 +460,9 @@ async def test_barge_in_during_each_prompt(tmp_path, monkeypatch):
         if c.record:
             assert c.record.turns[-1].delivery == "partial"
             assert c.record.turns[-1].interrupted
+            path = c.record.output_dir / f"{c.record.call_id}.json"
+            saved = json.loads(path.read_text())["turns"][-1]
+            assert saved["delivery"] == "partial" and saved["interrupted"] is True
             assert c.active_turn_metric["interruption_stop_ms"] >= 0
 
 
@@ -1076,6 +1080,8 @@ async def test_silence_reminds_then_closes_without_consent(tmp_path):
     await c.on_quiet(0)
     assert len(spoken) == 2 and c.flow.outcome == "unconfirmed"
     assert not c.flow.consent_confirmed
+    payload = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert payload["outcome"] == "unconfirmed" and "turns" not in payload
 
 
 async def test_pause_does_not_reprompt_during_speech(tmp_path):
@@ -1286,3 +1292,57 @@ async def test_recover_only_confirmed_backchannel(tmp_path, monkeypatch, intent,
             earlier.turn_id if intent == "correction" else None
         )
         c._speak.assert_awaited_once_with("Next question")
+
+
+@pytest.mark.parametrize(
+    ("stage", "text"),
+    [
+        pytest.param(Stage.CONSENT, "I guess I might agree.", id="consent-hedge"),
+        pytest.param(Stage.AGE, "My son is 18.", id="third-party-age"),
+        pytest.param(Stage.AGE, "I'm 18. Actually, I'm 17.", id="contradictory-age"),
+    ],
+)
+async def test_unclear_gate_stays_closed_and_never_saves_research(tmp_path, stage, text):
+    unclear = TurnDecision(intent="unclear", reply="Please clarify.", early_answer=False)
+    c = InterviewController(ScriptedLuna([unclear, unclear]), tmp_path)
+    c.flow.mark_consent_disclosure_delivered()
+    if stage == Stage.AGE:
+        c.flow.transition("consent_yes", "I agree.")
+
+    async def push(*args, **kwargs):
+        c.observe_tts_stopped()
+
+    c.push_frame = push
+    frame = TranscriptionFrame(text, "participant", "")
+    await c._handle_turn(text, frame, task_id=0)
+    assert c.flow.stage == stage
+    assert c.flow.consent_confirmed == (stage == Stage.AGE)
+    assert not c.flow.adult_confirmed
+    assert not list(tmp_path.glob("*.json"))
+
+    await c._handle_turn(text, frame, task_id=0)
+    assert c.flow.stage == Stage.CLOSED
+    assert c.flow.outcome == "unconfirmed"
+    payload = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert payload["outcome"] == "unconfirmed"
+    assert "turns" not in payload and "findings" not in payload
+    assert text not in json.dumps(payload)
+
+
+async def test_stopping_vaccines_as_research_answer_keeps_interview_open(tmp_path):
+    text = "I want to stop taking vaccines."
+    answer = TurnDecision(intent="answer", reply="What led you to that view?", early_answer=False)
+    c = InterviewController(ScriptedLuna([answer]), tmp_path)
+    c.flow.mark_consent_disclosure_delivered()
+    c.flow.transition("consent_yes", "I agree.")
+    c.flow.transition("adult", "I am 30.")
+    c.question_id = "vaccine_perceptions"
+    c.record = CallRecord(tmp_path)
+    c.push_frame = AsyncMock()
+
+    await c._handle_turn(text, TranscriptionFrame(text, "participant", ""), task_id=0)
+
+    assert c.flow.stage == Stage.FOLLOW_UP
+    assert c.flow.outcome is None
+    assert c.flow.answers["vaccine_perceptions"] == text
+    assert any(turn.text == text and turn.speaker == "participant" for turn in c.record.turns)
