@@ -88,3 +88,33 @@ def test_turn_offsets_keep_supplied_speech_boundaries(tmp_path) -> None:
 
     assert turn.start_ms == 250
     assert turn.end_ms == 1750
+
+
+def test_finish_keeps_only_findings_grounded_in_current_participant_evidence(tmp_path):
+    record = CallRecord(tmp_path)
+    question = "decision_source"
+    original = record.add_turn(question, "participant", "My family.")
+    agent = record.add_turn(question, "agent", "My doctor.")
+    correction = record.add_turn(question, "participant", "Actually, my doctor.")
+    correction.corrects_turn_id = original.turn_id
+
+    def finding(answer, ids):
+        return {
+            "question_id": question,
+            "status": "answered",
+            "answer": answer,
+            "evidence_turn_ids": ids,
+        }
+
+    supported = finding("Actually, my doctor.", [correction.turn_id])
+    record.findings = [
+        finding("My family.", [original.turn_id]),
+        finding("My doctor.", [agent.turn_id]),
+        finding("Actually, my doctor.", [correction.turn_id, original.turn_id]),
+        finding("Actually, my doctor.", [correction.turn_id, "missing"]),
+        finding("My pharmacist.", [correction.turn_id]),
+        finding("Actually, my doctor.", []),
+        supported,
+    ]
+    path = record.finish("completed", consent=True, adult_confirmed=True)
+    assert json.loads(path.read_text())["findings"] == [supported]

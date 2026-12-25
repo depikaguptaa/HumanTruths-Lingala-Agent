@@ -2,7 +2,13 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+
+# Allow running directly from a fresh checkout without installing the package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from humantruths_agent.evidence import grounded_findings
 
 
 def verify(record):
@@ -15,6 +21,9 @@ def verify(record):
     positions = {turn["turn_id"]: index for index, turn in enumerate(turns)}
     if len(positions) != len(turns):
         raise ValueError("Turn IDs must be unique")
+
+    if grounded_findings(record["findings"], turns) != record["findings"]:
+        raise ValueError("Every finding must cite participant transcript text containing its answer")
 
     question = "decision_source"
     revisions = [

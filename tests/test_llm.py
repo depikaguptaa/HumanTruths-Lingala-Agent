@@ -227,7 +227,7 @@ async def test_cancel_slow_turn_cancels_both_requests(monkeypatch):
 @pytest.mark.parametrize(
     "status,ids,expected",
     [
-        ("answered", ["a", "b"], ["a", "b"]),
+        ("answered", ["a", "b"], ["b"]),
         ("answered", ["foreign", "b"], ["b"]),
         ("unclear", ["b"], ["b"]),
     ],
@@ -254,7 +254,7 @@ def test_clarification_evidence(status, ids, expected):
     ).findings[0]
     assert finding.evidence_turn_ids == expected
     assert finding.status == status
-    assert bool(finding.themes) == (len(expected) == 2)
+    assert not finding.themes
     assert (finding.answer is None) == (status == "unclear")
 
 

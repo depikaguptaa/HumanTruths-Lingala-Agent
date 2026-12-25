@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .evidence import grounded_findings
 from .stt_config import stt_identity
 
 
@@ -83,6 +84,7 @@ class CallRecord:
             return None
         self._ensure_private_directory(self.output_dir)
         destination = self.output_dir / f"{self.call_id}.json"
+        turns = [asdict(turn) for turn in self.turns]
         payload = {
             "schema_version": 1,
             "call_id": self.call_id,
@@ -98,8 +100,8 @@ class CallRecord:
                 "llm": os.getenv("OPENAI_MODEL", "gpt-6-luna"),
                 "tts": os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"),
             },
-            "turns": [asdict(turn) for turn in self.turns],
-            "findings": self.findings,
+            "turns": turns,
+            "findings": grounded_findings(self.findings, turns),
             "metrics": self.metrics,
             "usage": self.usage,
             "extraction_status": self.extraction_status,
@@ -131,6 +133,7 @@ class CallRecord:
                 payload["usage"] = self.usage
             self._atomic_json(destination, payload)
             return destination
+        self.findings = grounded_findings(self.findings, [asdict(turn) for turn in self.turns])
         payload = {
             "schema_version": 1,
             "call_id": self.call_id,

@@ -829,8 +829,11 @@ class LunaInterviewer:
             ):
                 if model_finding.status == "unclear":
                     status = "unclear"
-                elif model_finding.status == "answered":
-                    sources = [i for i in question_turn_ids if i in model_finding.evidence_turn_ids]
+                elif model_finding.status == "answered" and all(
+                    source_text[i] == answers.get(question_id)
+                    for i in model_finding.evidence_turn_ids
+                ):
+                    # Keep enrichment only when every citation contains the saved answer.
                     supported_themes = [
                         t
                         for t in model_finding.themes

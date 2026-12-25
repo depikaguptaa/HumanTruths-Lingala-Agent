@@ -1,0 +1,41 @@
+"""Evidence rules shared by call records and the standalone sample verifier."""
+
+
+def grounded_findings(findings, turns):
+    by_id = {}
+    latest_correction = {}
+    for turn in turns:
+        turn_id = turn["turn_id"]
+        if turn_id in by_id:
+            return []
+        by_id[turn_id] = turn
+        if turn["speaker"] == "participant" and turn.get("corrects_turn_id"):
+            latest_correction[turn.get("question_id")] = turn_id
+
+    grounded = []
+    for finding in findings:
+        question = finding.get("question_id")
+        answer = finding.get("answer")
+        ids = finding.get("evidence_turn_ids")
+        if (
+            finding.get("status") != "answered"
+            or not question
+            or not isinstance(answer, str)
+            or not answer.strip()
+            or not isinstance(ids, list)
+            or not ids
+            or (question in latest_correction and ids != [latest_correction[question]])
+        ):
+            continue
+
+        # Every cited turn must independently contain the answer verbatim.
+        if all(
+            isinstance(turn_id, str)
+            and (turn := by_id.get(turn_id)) is not None
+            and turn["speaker"] == "participant"
+            and turn.get("question_id") == question
+            and answer in turn["text"]
+            for turn_id in ids
+        ):
+            grounded.append(finding)
+    return grounded

@@ -10,7 +10,7 @@ Check those links without credentials or a microphone.
 python3 scripts/verify_sample.py output/sample-call.json
 ```
 
-This checks the saved record’s structure. It does not replay the audio or assess Lingala fluency.
+This checks every finding’s evidence against the saved transcript and verifies the interruption and correction links. It does not replay the audio or assess Lingala fluency.
 
 ## Research design
 
@@ -27,7 +27,7 @@ These objectives guide the questions and follow-ups. A short interview may leave
 
 Python enforces verbal consent and the 18+ eligibility gate. The language model classifies what the participant said. Deterministic Python rules decide whether the interview can proceed, whether to clarify, and when to close. Unresolved consent or eligibility keeps research questions closed.
 
-A retained answer points to the participant’s words in the saved transcript through `evidence_turn_ids`. The application checks that the cited turns support the relevant question and include the source answer. Themes are interpretations that reviewers can check against those turns. When a participant corrects an answer, `corrects_turn_id` links the revision to its predecessor, and the final finding uses the corrected answer as evidence.
+A retained answer points to the participant’s words in the saved transcript through `evidence_turn_ids`. The application saves a finding only when every cited turn is a participant turn for that question and contains the answer verbatim. After a correction, only the latest correcting turn can be cited. Themes are interpretations that reviewers can check against those turns. When a participant corrects an answer, `corrects_turn_id` links the revision to its predecessor, and the final finding uses the corrected answer as evidence.
 
 ## Design principles
 
